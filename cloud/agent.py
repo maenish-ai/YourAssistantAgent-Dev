@@ -429,6 +429,8 @@ class Handler(BaseHTTPRequestHandler):
                         elif last and last[0] in ("duplicate", "scene_mismatch"):
                             payload["progress_text"] += " • ننتظر صورة بديلة لأن السابقة مكررة أو غير مطابقة"
                         payload["progress_text"] += f" • الانتظار {stats['retry_after']} ثانية على الأقل"
+                    if self.command == "GET" and media[0] in ("queued", "waiting") and stats["retry_after"] > 2:
+                        payload["poll_after_seconds"] = min(15, stats["retry_after"])
                 if media[1]:
                     payload["delivery"] = json.loads(media[1])
             if latest:

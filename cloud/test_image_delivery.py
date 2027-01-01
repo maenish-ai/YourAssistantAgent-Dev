@@ -1092,3 +1092,86 @@ class ImageDelivery(unittest.TestCase):
                         "صور إعلان لمنتج غير معروف | عنوان | وصف | اطلب الآن",
                         "صور عن البحر | اسم | وصف | طلب"):
             self.assertEqual(agent.planner.propose(request)[0],"clarify")
+
+    def test_poll_after_seconds_contract(self):
+        image_url = "/images/" + self.job
+        job_url = "/jobs/" + self.job
+        self.assertEqual(self.call(image_url, b"boat", consent=True)[0], 202)
+        with patch.object(image_service, "blocked_until", return_value=1000) as blocked, \
+                patch.object(image_service.time, "time", return_value=1000):
+            # Unauthorized requests must fail without leaking polling metadata.
+            for path in (job_url, "/jobs/latest"):
+                code, body = self.call(path, owner=False)
+                self.assertEqual(code, 401)
+                self.assertNotIn(b"poll_after_seconds", body)
+
+            # Queued and waiting states with boundary and long delays.
+            for state in ("queued", "waiting"):
+                with transaction(agent.DB) as db:
+                    db.execute("UPDATE images SET state=? WHERE id=?", (state, self.job))
+                for delay, expected in ((0, None), (2, None), (3, 3), (15, 15), (46, 15), (3600, 15)):
+                    blocked.return_value = 1000 + delay
+                    for path in (job_url, "/jobs/latest"):
+                        code, raw = self.call(path)
+                        self.assertEqual(code, 202)
+                        payload = json.loads(raw)
+                        self.assertEqual(payload["image_progress"], dict(completed=0, total=3, retry_after=delay))
+                        self.assertIn("تم التحقق من 0 من 3 صور", payload["progress_text"])
+                        if delay:
+                            self.assertIn(f"الانتظار {delay} ثانية على الأقل", payload["progress_text"])
+                        if expected is None:
+                            self.assertNotIn("poll_after_seconds", payload)
+                        else:
+                            self.assertIs(type(payload["poll_after_seconds"]), int)
+                            self.assertEqual(payload["poll_after_seconds"], expected)
+
+            # PUT idempotent poll must not emit GET-only poll_after_seconds.
+            blocked.return_value = 1046
+            code, raw = self.call(image_url, b"boat", consent=True)
+            self.assertEqual(code, 202)
+            self.assertNotIn("poll_after_seconds", json.loads(raw))
+
+            # Non-eligible image states must omit poll_after_seconds even with long delay.
+            for state in ("running", "packaging", "offline"):
+                with transaction(agent.DB) as db:
+                    db.execute("UPDATE images SET state=? WHERE id=?", (state, self.job))
+                for path in (job_url, "/jobs/latest"):
+                    code, raw = self.call(path)
+                    self.assertEqual(code, 202)
+                    payload = json.loads(raw)
+                    self.assertEqual(payload["image_progress"]["retry_after"], 46)
+                    self.assertNotIn("poll_after_seconds", payload)
+
+            # Terminal image job must omit poll_after_seconds.
+            with transaction(agent.DB) as db:
+                db.execute("UPDATE images SET state='ready', manifest='{}' WHERE id=?", (self.job,))
+                db.execute("UPDATE jobs SET result='تم' WHERE id=?", (self.job,))
+            for path in (job_url, "/jobs/latest"):
+                code, raw = self.call(path)
+                self.assertEqual(code, 200)
+                self.assertNotIn("poll_after_seconds", json.loads(raw))
+
+            # Pending child ad job must omit poll_after_seconds.
+            ad_id = "12345678-1234-1234-1234-123456789abc"
+            self.assertEqual(self.call(f"/ads/{ad_id}/{self.job}", "شراع | رحلة بحرية | احجز الآن".encode())[0], 202)
+            for path in (f"/jobs/{ad_id}", "/jobs/latest"):
+                code, raw = self.call(path)
+                self.assertEqual(code, 202)
+                self.assertNotIn("poll_after_seconds", json.loads(raw))
+
+            # Pending ordinary text job must omit poll_after_seconds.
+            text_id = "a" * 36
+            self.assertEqual(self.call(f"/jobs/{text_id}", "قائمة ماء".encode())[0], 202)
+            for path in (f"/jobs/{text_id}", "/jobs/latest"):
+                code, raw = self.call(path)
+                self.assertEqual(code, 202)
+                self.assertNotIn("poll_after_seconds", json.loads(raw))
+
+            # Pending project job must omit poll_after_seconds.
+            proj_id = "b" * 36
+            self.assertEqual(self.call(f"/projects/{proj_id}", "حاسبة | السعر | النسبة | x*y".encode())[0], 202)
+            for path in (f"/jobs/{proj_id}", "/jobs/latest"):
+                code, raw = self.call(path)
+                self.assertEqual(code, 202)
+                self.assertNotIn("poll_after_seconds", json.loads(raw))
+
