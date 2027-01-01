@@ -1174,4 +1174,3 @@ class ImageDelivery(unittest.TestCase):
                 code, raw = self.call(path)
                 self.assertEqual(code, 202)
                 self.assertNotIn("poll_after_seconds", json.loads(raw))
-

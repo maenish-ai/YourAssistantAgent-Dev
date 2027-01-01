@@ -111,6 +111,8 @@ jobs:
           gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
           adb install -r app/build/outputs/apk/debug/app-debug.apk
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w -e class ai.maenish.cloud.PollingTest ai.maenish.cloud.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/polling.log"
+          grep -E 'OK \(([5-9]|[1-9][0-9]+) tests\)' "$RUNNER_TEMP/polling.log"
           for method in localInvoice publicProbe reopen coldStart; do
             adb shell am force-stop ai.maenish.cloud
             adb shell am instrument -w -e class "ai.maenish.cloud.RecoveryTest#$method" ai.maenish.cloud.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/$method.log"
