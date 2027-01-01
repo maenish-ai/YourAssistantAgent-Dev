@@ -1,5 +1,6 @@
 # Resume the cloud rebuild
 
+Before any development or resume, follow [WORK_QUEUE.md](WORK_QUEUE.md) for coordination with scheduled runs. Respect pauses and reserve work before coding.
 Read [CLOUD_GOAL.md](CLOUD_GOAL.md) and [SESSION_HANDOFF.md](SESSION_HANDOFF.md) on the latest develop of maenish-ai/YourAssistantAgent-Dev first. They supersede all legacy Windows-first roadmaps, checkpoints and completion rules. Continue from the first unverified step. Preserve the archive and unrelated changes. Update the handoff with every tested batch, publish tested batches to develop only, verify CI retention and report evidence in Arabic. Never assume access, paid resources or deployment credentials from a prior chat.
 
 ## Continuous autonomous development until completion
