@@ -609,6 +609,9 @@ public class MainActivity extends Activity {
             }).show();
     }
     private void fetch(JSONObject job, int generation, int count) {
+        fetch(job, generation, count, android.os.SystemClock.elapsedRealtime());
+    }
+    private void fetch(JSONObject job, int generation, int count, long startedAtMs) {
         busy(true);
         if (count==0) status.setText(job.has("prompt") ? "جارٍ الإرسال…" : "استلم الخادم طلبك…");
         work.execute(() -> {
@@ -641,12 +644,20 @@ public class MainActivity extends Activity {
                             result.append("\nالمساعد • " + response.getString("result"));
                             busy(false);
                             fillChoices(job,response,history,generation);
-                        } else if (count < (response.has("image_state") ? 400 : 100)) {
-                            status.setText(response.optString("progress_text","استلم الخادم طلبك…"));
-                            timer.postDelayed(() -> fetch(job, generation, count + 1), 2000);
                         } else {
-                            status.setText("ما زالت المهمة معلّقة. استعدها لاحقاً");
-                            busy(false);
+                            long delayMs = Polling.nextDelayMillis(
+                                Polling.isImageJob(response),
+                                count,
+                                startedAtMs,
+                                android.os.SystemClock.elapsedRealtime(),
+                                Polling.delayMillis(response));
+                            if (delayMs > 0) {
+                                status.setText(response.optString("progress_text","استلم الخادم طلبك…"));
+                                timer.postDelayed(() -> fetch(job, generation, count + 1, startedAtMs), delayMs);
+                            } else {
+                                status.setText("ما زالت المهمة معلّقة. استعدها لاحقاً");
+                                busy(false);
+                            }
                         }
                     } catch (Exception e) { busy(false); status.setText("تعذّر حفظ حالة المهمة"); }
                 });
