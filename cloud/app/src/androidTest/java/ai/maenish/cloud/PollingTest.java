@@ -7,6 +7,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PollingTest {
+    @Test public void resumeRequiresFailedImageAndValidTicket() throws Exception {
+        JSONObject reply=new JSONObject().put("image_state","failed").put("prompt","sea");
+        assertFalse(MainActivity.canResume(reply));
+        reply.put("resume_ticket","0123456789abcdef0123456789abcdef");
+        assertTrue(MainActivity.canResume(reply));
+        assertFalse(MainActivity.canResume(reply.put("image_state","waiting")));
+        assertFalse(MainActivity.canResume(reply.put("image_state","failed").put("resume_ticket","bad")));
+    }
+
     @Test public void prefersTopLevelPollAfterSeconds() throws Exception {
         for (String state : new String[]{"queued", "waiting"}) {
             JSONObject response = new JSONObject()

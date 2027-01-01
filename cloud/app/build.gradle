@@ -17,8 +17,8 @@ android {
         minSdk 26
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         targetSdk 35
-        versionCode (project.hasProperty('ownerUpgradeTest') ? 24 : 25)
-        versionName '0.2.0-preview.12'
+        versionCode (project.hasProperty('ownerUpgradeTest') ? 25 : 26)
+        versionName '0.2.0-preview.13'
     }
 }
 dependencies { androidTestImplementation 'androidx.test:core:1.6.1'; androidTestImplementation 'androidx.test:runner:1.6.2' }

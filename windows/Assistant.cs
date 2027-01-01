@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
-[assembly:System.Reflection.AssemblyVersion("0.2.0.12")]
+[assembly:System.Reflection.AssemblyVersion("0.2.0.13")]
 
 class Delivery { public string source_sha256 { get; set; } public string project_sha256 { get; set; } public string video_sha256 { get; set; } public string archive_sha256 { get; set; } }
 class Job {
@@ -20,6 +20,11 @@ class Job {
     public string project_state { get; set; }
     public Delivery delivery;
     public string image_state { get; set; }
+    public object resume_ticket { get; set; }
+    public bool CanResume() {
+        return image_state=="failed" && !String.IsNullOrWhiteSpace(prompt)
+            && Regex.IsMatch(resume_ticket as string ?? "",@"\A[a-f0-9]{32}\z");
+    }
     public object poll_after_seconds { get; set; }
     public object image_progress { get; set; }
     public string progress_text { get; set; }
@@ -112,7 +117,7 @@ class WikiPage {
 }
 class WikiResults { public WikiPage[] items { get; set; } public WikiPage[] pages { get; set; } }
 class Assistant : Form {
-    const string VersionLabel = "0.2.0-preview.12";
+    const string VersionLabel = "0.2.0-preview.13";
     readonly System.Threading.CancellationTokenSource pollCancel = new System.Threading.CancellationTokenSource();
     protected override void OnFormClosing(FormClosingEventArgs e) {
         pollCancel.Cancel();
@@ -377,7 +382,7 @@ class Assistant : Form {
         search.Text="بحث ويكيبيديا";
         search.Click += async delegate { await SearchPublic(false); };
         chat.BackColor=Color.White;
-        chat.Text="جديد • اكتب اسم المتجر واضغط «فواتير ZIP دون خادم» لإنشاء مشروع محلي.";
+        chat.Text="جديد • استئناف الصور الناقصة بموافقتك. اكتب اسم المتجر واضغط «فواتير ZIP دون خادم» لإنشاء مشروع محلي.";
         prompt.Multiline=true;
         export.Text="حفظ TXT أو CSV";
         export.Click += delegate {
@@ -661,6 +666,7 @@ class Assistant : Form {
                 else { Save(job); prompt.Clear(); }
             }
             status.Text="جارٍ الاتصال…";
+            bool resumeSent=false;
             var waitClock=System.Diagnostics.Stopwatch.StartNew();
             using(var client=PrivateClient(job.token,131072))
             for(int i=0;!IsDisposed;i++) {
@@ -730,6 +736,26 @@ class Assistant : Form {
                         chat.SelectionStart=chat.TextLength;
                         chat.ScrollToCaret();
                         if(code==200) {
+                            if(!resumeSent && reply.CanResume() && req.Method==HttpMethod.Get &&
+                                MessageBox.Show(this,"سيُرسل الوصف مجدداً إلى Pollinations Classic وقد يُحفظ علناً مع الصور. تجنّب المعلومات الخاصة.\\n\\n"+reply.prompt,
+                                    "استئناف الصور الناقصة؟",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+                                    MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
+                                resumeSent=true;
+                                status.Text="جارٍ التحقق من الاستئناف…";
+                                using(var resume=new HttpRequestMessage(HttpMethod.Put,job.host+"/images/"+Guid.ParseExact(job.id,"D")+"/resume")) {
+                                    resume.Headers.Authorization=new AuthenticationHeaderValue("Bearer",Secret(job.token));
+                                    resume.Headers.Add("X-Public-Consent","pollinations-public-v1");
+                                    resume.Content=new StringContent((string)reply.resume_ticket,Encoding.UTF8,"text/plain");
+                                    // Reconcile via GET even if the response was lost.
+                                    try { using(var ack=await client.SendAsync(resume)) {} }
+                                    catch(HttpRequestException) {}
+                                    catch(TaskCanceledException) {}
+                                    catch(IOException) {}
+                                    catch(System.Net.WebException) {}
+                                }
+                                waitClock.Restart();
+                                continue;
+                            }
                             reply.id=job.id;
                             var eligible=turns.Reverse().Where(t=>t.result!=null && !String.IsNullOrEmpty(t.id)).ToArray();
                             targets=eligible.Select(t=>Guid.ParseExact(t.id,"D").ToString()).ToArray();
@@ -960,6 +986,13 @@ class Assistant : Form {
         return 0;
     }
     static bool VerifyPolling() {
+        var partialJob=new Job { prompt="sea",image_state="failed",resume_ticket=new string('a',32) };
+        if(!partialJob.CanResume()) return false;
+        partialJob.image_state="waiting";
+        if(partialJob.CanResume()) return false;
+        partialJob.image_state="failed";
+        partialJob.resume_ticket="bad";
+        if(partialJob.CanResume()) return false;
         var parser = new JavaScriptSerializer();
         foreach(string state in new[]{"queued","waiting"}) {
             var preferred = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\""+state+"\",\"poll_after_seconds\":7,\"image_progress\":{\"retry_after\":46}}");

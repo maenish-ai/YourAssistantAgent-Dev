@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
     private int epoch;
+    private int resumedEpoch = -1;
     private JSONObject selectedAttachment;
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private <T extends TextView> T add(T view, String text, int size, int color, int bg) {
@@ -64,7 +65,7 @@ public class MainActivity extends Activity {
         scroll.addView(panel);
         setContentView(scroll);
         add(new TextView(this), "مساعدي السحابي", 27, 0xff103f43, 0);
-        add(new TextView(this), BuildConfig.VERSION_NAME + "  •  جديد • إنشاء مشروع فواتير دون خادم", 14, 0xff306468, 0);
+        add(new TextView(this), BuildConfig.VERSION_NAME + "  •  جديد • استئناف الصور الناقصة بموافقتك", 14, 0xff306468, 0);
         host = field("عنوان خادمك الخاص  https://");
         host.setTextDirection(View.TEXT_DIRECTION_LTR);
         token = field("مفتاح الاتصال أو رمز الاقتران");
@@ -644,6 +645,7 @@ public class MainActivity extends Activity {
                             result.append("\nالمساعد • " + response.getString("result"));
                             busy(false);
                             fillChoices(job,response,history,generation);
+                            if (generation != resumedEpoch && canResume(response)) offerResume(job,response,generation);
                         } else {
                             long delayMs = Polling.nextDelayMillis(
                                 Polling.isImageJob(response),
@@ -670,6 +672,49 @@ public class MainActivity extends Activity {
             }
         });
     }
+    static boolean canResume(JSONObject reply) {
+        return "failed".equals(reply.optString("image_state"))
+            && reply.opt("resume_ticket") instanceof String
+            && reply.optString("resume_ticket").matches("[0-9a-f]{32}")
+            && !reply.optString("prompt","").trim().isEmpty();
+    }
+
+    private void offerResume(JSONObject job, JSONObject reply, int generation) throws Exception {
+        String id=UUID.fromString(job.getString("id")).toString();
+        String ticket=reply.getString("resume_ticket");
+        String hostUrl=job.getString("host"), credential=job.getString("token");
+        confirmation=new android.app.AlertDialog.Builder(this).setTitle("استئناف الصور الناقصة؟")
+            .setMessage("سيُرسل الوصف مجدداً إلى Pollinations Classic وقد يُحفظ علناً مع الصور. تجنّب المعلومات الخاصة.\\n\\n"+reply.getString("prompt"))
+            .setNegativeButton("إلغاء",null)
+            .setPositiveButton("أوافق، استأنف",(dialog,which)->{
+                if (epoch!=generation) return;
+                busy(true);
+                status.setText("جارٍ التحقق من الاستئناف…");
+                work.execute(()->{
+                    try {
+                        HttpURLConnection c=(HttpURLConnection)new URL(hostUrl+"/images/"+id+"/resume").openConnection();
+                        try {
+                            c.setInstanceFollowRedirects(false);
+                            c.setConnectTimeout(8000);
+                            c.setReadTimeout(10000);
+                            Pairing.authorize(c,credential);
+                            c.setRequestProperty("X-Public-Consent","pollinations-public-v1");
+                            c.setRequestMethod("PUT");
+                            c.setDoOutput(true);
+                            c.setFixedLengthStreamingMode(32);
+                            try (OutputStream out=c.getOutputStream()) { out.write(ticket.getBytes(UTF_8)); }
+                            c.getResponseCode();
+                        } finally { c.disconnect(); }
+                    } catch (Exception uncertain) {
+                        // GET reconciles the outcome without retrying the consent.
+                    }
+                    runOnUiThread(()->{
+                        if (epoch==generation) { resumedEpoch=++epoch; fetch(job,resumedEpoch,0); }
+                    });
+                });
+            }).show();
+    }
+
     private JSONObject request(JSONObject job) throws Exception {
         String path = job.has("prompt") && job.has("parent")
                 ? "/follow/" + job.getString("id") + "/" + job.getString("parent")
