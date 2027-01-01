@@ -356,37 +356,25 @@ def recover_campaign(database, key, visual, reason):
         return None
     with transaction(database) as db:
         poster_prefix = visual + posters.MARKER
-        row = db.execute("""SELECT j.id, i.manifest FROM jobs j JOIN images i ON i.id=j.id
+        rows = db.execute("""SELECT j.id, i.manifest FROM jobs j JOIN images i ON i.id=j.id
                             WHERE (j.prompt=? OR substr(j.prompt,1,length(?)+1)=?||char(10)
                                    OR substr(j.prompt,1,length(?))=?)
                             AND j.parent IS NULL AND i.state='ready'
-                            AND json_extract(i.manifest,'$.recovery') IS NULL
+                            AND CASE WHEN json_valid(i.manifest) THEN json_extract(i.manifest,'$.recovery') IS NULL ELSE 0 END
                             AND j.rowid < (SELECT rowid FROM jobs WHERE id=?)
-                            ORDER BY j.rowid DESC LIMIT 1""", (visual,visual,visual,poster_prefix,poster_prefix,key)).fetchone()
-        if not row:
-            return None
-        parent, manifest = row
-        source = json.loads(manifest)
-        if source.get("screened") != content_filter.POLICY or source.get("scene_subject") != topic:
-            return None
-        poster = source.get("poster") and source.get("provider") == CLASSIC.name
-        if poster or (source.get("video_sha256") and source.get("provider") == "FFmpeg"):
-            parts = db.execute("SELECT idx,name FROM image_parts WHERE id=? ORDER BY idx", (parent,)).fetchall()
-            if [idx for idx,_ in parts] != [0,1,2]:
-                return None
-            names = [name for _,name in parts]
-            expected = source.get("original_sha256" if poster or "designs" in source else "source_sha256")
-        elif source.get("provider") == CLASSIC.name and not source.get("video_sha256"):
-            names = [record["name"] for record in source["artifacts"]]
-            expected = source.get("archive_sha256")
-        else:
-            return None
-    if len(names) != 3 or len(set(names)) != 3 or not all(n.endswith(".png") for n in names):
-        return None
+                            ORDER BY j.rowid DESC LIMIT 3""", (visual,visual,visual,poster_prefix,poster_prefix,key)).fetchall()
     store = ArtifactStore(database+".files")
-    if hashlib.sha256(bundle(store,parent,[{"name":n} for n in names])).hexdigest()!=expected:
+    for parent, manifest in rows:
+        try:
+            candidate = _original_set(database, store, parent, json.loads(manifest), topic)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+        if candidate:
+            names, expected, images = candidate
+            break
+    else:
         return None
-    images = [store.read(parent,name) for name in names]
+    # Screening failures must stop recovery, never trigger another candidate.
     previews = []
     for data in images:
         preview = content_filter.check(data)
@@ -405,3 +393,29 @@ def recover_campaign(database, key, visual, reason):
     return dict(screened=content_filter.POLICY, provider="local_history", cost=0,
                 artifacts=records, scene_subject=topic, archive_sha256=digest,
                 recovery=dict(source_job=parent, reason=reason))
+
+
+def _original_set(database, store, parent, source, topic):
+    if not isinstance(source, dict):
+        return None
+    with transaction(database) as db:
+        if source.get("screened") != content_filter.POLICY or source.get("scene_subject") != topic:
+            return None
+        poster = source.get("poster") and source.get("provider") == CLASSIC.name
+        if poster or (source.get("video_sha256") and source.get("provider") == "FFmpeg"):
+            parts = db.execute("SELECT idx,name FROM image_parts WHERE id=? ORDER BY idx", (parent,)).fetchall()
+            if [idx for idx,_ in parts] != [0,1,2]:
+                return None
+            names = [name for _,name in parts]
+            expected = source.get("original_sha256" if poster or "designs" in source else "source_sha256")
+        elif source.get("provider") == CLASSIC.name and not source.get("video_sha256"):
+            names = [record["name"] for record in source["artifacts"]]
+            expected = source.get("archive_sha256")
+        else:
+            return None
+    if len(names) != 3 or len(set(names)) != 3 or not all(isinstance(n,str) and n.endswith(".png") for n in names):
+        return None
+    if hashlib.sha256(bundle(store,parent,[{"name":n} for n in names])).hexdigest()!=expected:
+        return None
+    images = [store.read(parent,name) for name in names]
+    return names, expected, images

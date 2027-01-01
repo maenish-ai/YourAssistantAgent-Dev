@@ -792,6 +792,48 @@ class ImageDelivery(unittest.TestCase):
         self.assertEqual(len(list(Path(agent.DB+".files").rglob("*.png"))),1)
         self.assertEqual(self.call("/artifacts/"+self.job+"/images.zip")[0],404)
 
+    def test_history_skips_broken_sets_with_bounded_lookback(self):
+        visual=self.prepare_beach().splitlines()[0]
+        key="a"*36
+        with transaction(agent.DB) as db:
+            raw=db.execute("SELECT manifest FROM images WHERE id=?", (self.job,)).fetchone()[0]
+            # Missing files, wrong archive hash, malformed metadata.
+            for name,manifest in (("b",raw),("c",json.dumps(dict(json.loads(raw),archive_sha256="0"*64))),("d","{")):
+                db.execute("INSERT INTO jobs(id,prompt,result) VALUES(?,?,'old')",(name*36,visual))
+                db.execute("INSERT INTO images VALUES(?,'ready',?)",(name*36,manifest))
+            db.execute("INSERT INTO jobs(id,prompt) VALUES(?,?)",(key,visual))
+            db.execute("INSERT INTO images VALUES(?,'offline',NULL)",(key,))
+        store=ArtifactStore(agent.DB+".files")
+        for item in json.loads(raw)["artifacts"]:
+            store.save("c"*36,"image.png",store.read(self.job,item["name"]),"image")
+        with patch.object(agent.scene_check,"check") as check, patch.object(image_service,"fetch") as fetch:
+            info=image_service.recover_campaign(agent.DB,key,visual,"offline")
+            self.assertEqual(info["recovery"]["source_job"],self.job)
+            self.assertEqual(check.call_count,3)
+            fetch.assert_not_called()
+        with transaction(agent.DB) as db:
+            db.execute("UPDATE images SET manifest=? WHERE id=?", (raw,"d"*36))
+        self.assertIsNone(image_service.recover_campaign(agent.DB,key,visual,"timeout"))
+
+    def test_history_stops_at_safety_rejection(self):
+        visual=self.prepare_beach().splitlines()[0]
+        key="a"*36
+        with transaction(agent.DB) as db:
+            db.execute("INSERT INTO jobs(id,prompt,result) VALUES(?,?,'old')",("b"*36,visual))
+            db.execute("INSERT INTO images SELECT ?,state,manifest FROM images WHERE id=?",("b"*36,self.job))
+            db.execute("INSERT INTO jobs(id,prompt) VALUES(?,?)",(key,visual))
+        store=ArtifactStore(agent.DB+".files")
+        with transaction(agent.DB) as db:
+            records=json.loads(db.execute("SELECT manifest FROM images WHERE id=?",(self.job,)).fetchone()[0])["artifacts"]
+        for item in records:
+            store.save("b"*36,"image.png",store.read(self.job,item["name"]),"image")
+        agent.content_filter.check.side_effect=agent.content_filter.Rejected("blocked")
+        with patch.object(image_service,"_original_set",wraps=image_service._original_set) as read:
+            with self.assertRaises(agent.content_filter.Rejected):
+                image_service.recover_campaign(agent.DB,key,visual,"timeout")
+            self.assertEqual(read.call_count,1)
+            self.assertEqual(read.call_args.args[2],"b"*36)
+
     def test_recovery_rejects_near_duplicate_history(self):
         spec=self.prepare_beach()
         key="a"*36
