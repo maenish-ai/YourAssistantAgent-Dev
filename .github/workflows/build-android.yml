@@ -242,7 +242,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Windows live image delivery unverified" }
   cleanup_runs:
     needs: windows_receiver
-    if: ${{ !cancelled() && ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)) }}
+    if: ${{ !cancelled() && github.event_name == 'push' && ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)) }}
     runs-on: ubuntu-latest
     permissions:
       actions: write

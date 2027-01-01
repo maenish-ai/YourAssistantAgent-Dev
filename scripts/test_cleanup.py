@@ -1,3 +1,4 @@
+from pathlib import Path
 import base64
 import unittest
 from unittest.mock import patch
@@ -79,10 +80,17 @@ class MainRetention(unittest.TestCase):
         self.assertEqual(deleted, [8])
 
     def test_dev_rejects_wrong_context(self):
-        for ref,event in (("refs/heads/main","push"),("refs/heads/develop","pull_request")):
+        for ref,event in (("refs/heads/main","push"),("refs/heads/develop","pull_request"),
+                          ("refs/heads/develop","workflow_dispatch")):
             with patch.dict(cleanup.os.environ, GITHUB_REPOSITORY=cleanup.DEV_REPO,
                             GITHUB_TOKEN="test",GITHUB_REF=ref,GITHUB_EVENT_NAME=event), \
                     patch.object(cleanup,"_request") as request:
                 with self.assertRaises(SystemExit):
                     cleanup.main()
                 request.assert_not_called()
+
+    def test_manual_probe_does_not_schedule_cleanup(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/build-android.yml"
+        job = workflow.read_text(encoding="utf-8").split("  cleanup_runs:\n", 1)[1]
+        condition = next(line.strip() for line in job.splitlines() if line.strip().startswith("if:"))
+        self.assertTrue(condition.startswith("if: ${{ !cancelled() && github.event_name == 'push' && ("))
