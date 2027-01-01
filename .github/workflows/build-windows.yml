@@ -1,12 +1,13 @@
 name: Build Windows Setup
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths-ignore: ['**/*.md', '*.md']
 permissions:
   contents: read
 jobs:
   windows:
+    if: (github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -34,12 +35,13 @@ jobs:
         working-directory: windows
         run: ./verify.ps1
       - uses: actions/upload-artifact@v7
+        if: github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main'
         with:
           name: Cloud-0.2.0-preview.12-Windows
           path: windows/out/
   cleanup_runs:
     needs: windows
-    if: ${{ !cancelled() && github.repository == 'maenish-ai/YourAssistantAgent' }}
+    if: ${{ !cancelled() && ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)) }}
     runs-on: ubuntu-latest
     permissions:
       actions: write

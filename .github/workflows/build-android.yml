@@ -1,12 +1,13 @@
 name: Build Android Companion
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths-ignore: ['**/*.md', '*.md']
 permissions:
   contents: read
 jobs:
   server:
+    if: (github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -25,6 +26,7 @@ jobs:
           node-version: 24
       - run: cd cloud && npm ci --ignore-scripts --no-fund && npm audit --audit-level=high && node --check infer.mjs
   windows_source:
+    if: (github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)
     runs-on: windows-latest
     timeout-minutes: 6
     outputs:
@@ -67,6 +69,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
+          cache-disabled: ${{ github.ref == 'refs/heads/develop' }}
       - name: Build and test recovery on Android 35
         id: exchange
         env:
@@ -147,12 +150,14 @@ jobs:
           if unzip -Z1 app-debug.apk | grep loopback; then exit 1; fi
           sha256sum app-debug.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v7
+        if: github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main'
         with:
           name: Cloud-0.2.0-preview.12-debug
           path: |
             cloud/delivery/app-debug.apk
             cloud/delivery/SHA256SUMS
       - uses: actions/upload-artifact@v7
+        if: github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main'
         with:
           name: Maenish-Personal-signing-kit
           path: cloud/owner-delivery/
@@ -199,7 +204,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Windows live image delivery unverified" }
   cleanup_runs:
     needs: windows_receiver
-    if: ${{ !cancelled() && github.repository == 'maenish-ai/YourAssistantAgent' }}
+    if: ${{ !cancelled() && ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)) }}
     runs-on: ubuntu-latest
     permissions:
       actions: write

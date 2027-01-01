@@ -48,3 +48,41 @@ class MainRetention(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.simulate(iter([invalid]))
             self.assertEqual(self.deleted, [])
+
+    def test_dev_scope_and_evidence(self):
+        base = dict(name=self.workflow, path=".github/workflows/build-windows.yml",
+                    head_repository=dict(full_name=cleanup.DEV_REPO),
+                    head_branch="develop", event="push", status="completed",
+                    conclusion="success", run_attempt=1)
+        runs = {i: dict(base, id=i) for i in range(1, 13)}
+        runs[1]["head_repository"] = dict(full_name=cleanup.EXPECTED_REPOSITORY)
+        runs[2]["head_branch"] = "main"
+        runs[3]["status"] = "in_progress"
+        runs[4]["event"] = "pull_request"
+        runs[5]["conclusion"] = "failure"
+        deleted = []
+
+        def request(url, token, method="GET"):
+            self.assertTrue(url.startswith(cleanup.API_ROOT+"/repos/"+cleanup.DEV_REPO+"/actions/runs"))
+            if "runs?" in url:
+                return dict(workflow_runs=list(runs.values()))
+            identifier = int(url.split("/runs/")[1].split("/")[0])
+            if method == "DELETE":
+                deleted.append(identifier)
+            elif "artifacts?" in url:
+                return dict(artifacts=[], total_count=int(identifier == 6))
+            else:
+                return dict(runs[identifier], run_attempt=2 if identifier == 7 else 1)
+
+        with patch.object(cleanup, "_request", side_effect=request):
+            cleanup.cleanup_main("test", self.workflow, 12, development=True)
+        self.assertEqual(deleted, [8])
+
+    def test_dev_rejects_wrong_context(self):
+        for ref,event in (("refs/heads/main","push"),("refs/heads/develop","pull_request")):
+            with patch.dict(cleanup.os.environ, GITHUB_REPOSITORY=cleanup.DEV_REPO,
+                            GITHUB_TOKEN="test",GITHUB_REF=ref,GITHUB_EVENT_NAME=event), \
+                    patch.object(cleanup,"_request") as request:
+                with self.assertRaises(SystemExit):
+                    cleanup.main()
+                request.assert_not_called()

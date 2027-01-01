@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 EXPECTED_REPOSITORY = "maenish-ai/YourAssistantAgent"
+DEV_REPO = "maenish-ai/YourAssistantAgent-Dev"
 DEVELOPMENT_BRANCH = "codex/cognitive-development"
 BOOTSTRAP_WORKFLOW_PATH = ".github/workflows/bootstrap-development-checkout.yml"
 REQUIRED_WORKFLOW_PATHS = {
@@ -231,14 +232,14 @@ def select_runs_to_delete(runs):
     ]
 
 
-def _main_candidate(run, path, current_id):
+def _candidate(run, path, current_id, repository, branch):
     return (
         path in REQUIRED_WORKFLOW_PATHS - {BOOTSTRAP_WORKFLOW_PATH}
         and run.get("path") == path
         and run.get("name") == EXPECTED_WORKFLOW_NAMES[path]
-        and run.get("head_branch") == "main" and run.get("event") == "push"
+        and run.get("head_branch") == branch and run.get("event") == "push"
         and isinstance(run.get("head_repository"), dict)
-        and run["head_repository"].get("full_name") == EXPECTED_REPOSITORY
+        and run["head_repository"].get("full_name") == repository
         and run.get("status") == "completed"
         and run.get("conclusion") in {"success", "failure", "cancelled", "timed_out"}
         and type(run.get("id")) is int and 0 < run["id"] < current_id
@@ -260,12 +261,12 @@ def published_runs(token):
     return pins
 
 
-def cleanup_main(token, workflow, current_id):
-    """Each platform cleans only its own older main pushes, after its jobs finish."""
+def cleanup_main(token, workflow, current_id, *, development=False):
+    repository, branch = (DEV_REPO, "develop") if development else (EXPECTED_REPOSITORY, "main")
     path = next((p for p, name in EXPECTED_WORKFLOW_NAMES.items() if name == workflow), None)
     if path not in REQUIRED_WORKFLOW_PATHS - {BOOTSTRAP_WORKFLOW_PATH} or current_id <= 0:
         raise ValueError("Unknown main workflow or run")
-    base = f"{API_ROOT}/repos/{EXPECTED_REPOSITORY}/actions/runs"
+    base = f"{API_ROOT}/repos/{repository}/actions/runs"
     runs = {}
     page = 1
     while True:
@@ -273,13 +274,13 @@ def cleanup_main(token, workflow, current_id):
         for run in batch:
             if run.get("head_sha") == "d6dbf38820cd10fe27b7da436ad1dd5244023aa6":
                 continue  # Final archived build evidence
-            if _main_candidate(run, path, current_id):
+            if _candidate(run, path, current_id, repository, branch):
                 runs[run["id"]] = run
         if len(batch) < 100:
             break
         page += 1
 
-    keep = published_runs(token).intersection(runs)
+    keep = set(sorted(runs, reverse=True)[:3]) if development else published_runs(token).intersection(runs)
     seen = set()
     have_artifact = False
     for identifier in sorted(runs, reverse=True):
@@ -299,11 +300,16 @@ def cleanup_main(token, workflow, current_id):
         try:
             # A rerun may have started since pagination. Never remove a new attempt.
             fresh = _request(url, token)
-            if (not _main_candidate(fresh, path, current_id) or fresh["id"] != identifier
+            if (not _candidate(fresh, path, current_id, repository, branch) or fresh["id"] != identifier
                     or fresh["run_attempt"] != runs[identifier]["run_attempt"]
                     or fresh["conclusion"] != runs[identifier]["conclusion"]):
                 continue
-            if identifier in published_runs(token):
+            if development:
+                # Never delete a development build with any attached evidence.
+                if _request(f"{url}/artifacts?per_page=1", token)["total_count"] != 0:
+                    keep.add(identifier)
+                    continue
+            elif identifier in published_runs(token):
                 keep.add(identifier)
                 continue
             _request(url, token, method="DELETE")
@@ -311,13 +317,17 @@ def cleanup_main(token, workflow, current_id):
         except HTTPError as error:
             if error.code != 404:
                 raise
-    print(f"Main retention for {workflow}: protected {sorted(keep)}, deleted {deleted}")
+    print(f"{branch} retention for {workflow}: protected {sorted(keep)}, deleted {deleted}")
     return 0
 
 
 def main() -> int:
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     token = os.environ.get("GITHUB_TOKEN", "")
+    if repository == DEV_REPO:
+        if not token or os.getenv("GITHUB_REF") != "refs/heads/develop" or os.getenv("GITHUB_EVENT_NAME") != "push":
+            raise SystemExit("Development cleanup requires an authenticated develop push.")
+        return cleanup_main(token, os.environ["GITHUB_WORKFLOW"], int(os.environ["GITHUB_RUN_ID"]), development=True)
     if repository != EXPECTED_REPOSITORY:
         raise SystemExit(f"Refusing cleanup for unexpected repository: {repository!r}")
     if not token:
