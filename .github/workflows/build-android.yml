@@ -1,13 +1,27 @@
 name: Build Android Companion
 on:
+  workflow_dispatch:
+    inputs:
+      public_boat_consent:
+        description: 'أوافق على إرسال وصف القارب العام إلى Pollinations Classic بدون مفتاح. قد تُحفظ الصور علناً.'
+        required: true
+        default: false
+        type: boolean
   push:
     branches: [main, develop]
     paths-ignore: ['**/*.md', '*.md']
+concurrency:
+  group: android-${{ github.event_name == 'workflow_dispatch' && 'dev-boat' || github.run_id }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   server:
-    if: (github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)
+    if: >-
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' &&
+      github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.actor == github.repository_owner &&
+      github.run_attempt == 1 && inputs.public_boat_consent == true)) &&
+      ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false))
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -26,7 +40,11 @@ jobs:
           node-version: 24
       - run: cd cloud && npm ci --ignore-scripts --no-fund && npm audit --audit-level=high && node --check infer.mjs
   windows_source:
-    if: (github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false)
+    if: >-
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' &&
+      github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.actor == github.repository_owner &&
+      github.run_attempt == 1 && inputs.public_boat_consent == true)) &&
+      ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false))
     runs-on: windows-latest
     timeout-minutes: 6
     outputs:
@@ -74,6 +92,7 @@ jobs:
         id: exchange
         env:
           FIXTURE: ${{ needs.windows_source.outputs.fixture }}
+          DEV_BOAT: ${{ github.event_name == 'workflow_dispatch' && inputs.public_boat_consent == true }}
           PROBE_AD: ${{ github.repository == 'maenish-ai/YourAssistantAgent' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[live-ad]') }}
           PROBE_IMAGES: ${{ github.repository == 'maenish-ai/YourAssistantAgent' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[live-images]') }}
         working-directory: cloud
@@ -139,7 +158,10 @@ jobs:
           adb shell cat /proc/meminfo | grep MemTotal
           adb logcat -d -s ClientMemory:I | tee "$RUNNER_TEMP/client-memory.log"
           grep -F 'Android phase=create.zip' "$RUNNER_TEMP/client-memory.log"
-          if [[ "$PROBE_AD" == true ]]; then
+          if [[ "$DEV_BOAT" == true ]]; then
+            "$RUNNER_TEMP/calc/bin/python" -m pip install --only-binary=:all: -r requirements-images.txt
+            "$RUNNER_TEMP/calc/bin/python" ci_live_images.py dev-boat
+          elif [[ "$PROBE_AD" == true ]]; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
             test -s /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf

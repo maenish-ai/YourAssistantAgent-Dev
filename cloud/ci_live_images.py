@@ -88,6 +88,27 @@ def verify(root, topic, received, video_digest=None):
     print("Verified live client ZIP",topic,digest,flush=True)
 
 
+DEV_DESCRIPTION = "Watercolor painting of a red sailing boat on turquoise sea at sunrise with golden clouds"
+
+
+def check_dev_consent(env, event):
+    expected = {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REPOSITORY": "maenish-ai/YourAssistantAgent-Dev",
+        "GITHUB_REF": "refs/heads/develop",
+        "GITHUB_ACTOR": "maenish-ai",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_RUN_ATTEMPT": "1",
+    }
+    if (any(env.get(k) != v for k, v in expected.items())
+            or event.get("repository", {}).get("private") is not False
+            or event.get("inputs", {}).get("public_boat_consent") != "true"
+            or scene_check.IMAGE_PLANS["قارب شراعي"] != ("boat", DEV_DESCRIPTION)
+            or image_service.CLASSIC not in image_service.ProviderRouter(
+                image_service.VERIFIED_PROVIDERS).candidates("image")):
+        raise PermissionError("Development probe not authorized")
+
+
 def probe(root, platform):
     if platform=="windows-campaign":
         content_filter.session()
@@ -121,7 +142,8 @@ def probe(root, platform):
                     server.pairing.split(".")[1],"-e","campaign","yes" if campaign else "no","-e","class","ai.maenish.cloud.RecoveryTest#liveImages",
                     "ai.maenish.cloud.test/androidx.test.runner.AndroidJUnitRunner"],
                     capture_output=True,text=True,timeout=580)
-                print(runner.stdout[-1200:])
+                if platform != "dev-boat":
+                    print(runner.stdout[-1200:])
                 log = subprocess.check_output(["adb","logcat","-d","-s","LiveImages:I"],text=True)
                 hashes = [line.split("ZIP_SHA256=")[1].strip() for line in log.splitlines() if "ZIP_SHA256=" in line]
                 if campaign:
@@ -147,7 +169,11 @@ def probe(root, platform):
 
 
 if __name__=="__main__":
-    if os.getenv("GITHUB_ACTIONS")!="true" or sys.argv[1:] not in (["android"],["windows"],["campaign"],["windows-campaign"]):
+    if sys.argv[1:] == ["dev-boat"]:
+        check_dev_consent(os.environ, json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
+        if image_service.review_classic():
+            raise SystemExit("Free Classic terms not confirmed")
+    elif os.getenv("GITHUB_ACTIONS")!="true" or sys.argv[1:] not in (["android"],["windows"],["campaign"],["windows-campaign"]):
         raise SystemExit("Opt-in CI only")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         probe(Path(folder).resolve(),sys.argv[1])
