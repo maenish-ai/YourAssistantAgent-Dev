@@ -742,12 +742,12 @@ class Assistant : Form {
                                     MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
                                 resumeSent=true;
                                 status.Text="جارٍ التحقق من الاستئناف…";
-                                using(var resume=new HttpRequestMessage(HttpMethod.Put,job.host+"/images/"+Guid.ParseExact(job.id,"D")+"/resume")) {
-                                    resume.Headers.Authorization=new AuthenticationHeaderValue("Bearer",Secret(job.token));
-                                    resume.Headers.Add("X-Public-Consent","pollinations-public-v1");
-                                    resume.Content=new StringContent((string)reply.resume_ticket,Encoding.UTF8,"text/plain");
+                                using(var resumeRequest=new HttpRequestMessage(HttpMethod.Put,job.host+"/images/"+Guid.ParseExact(job.id,"D")+"/resume")) {
+                                    resumeRequest.Headers.Authorization=new AuthenticationHeaderValue("Bearer",Secret(job.token));
+                                    resumeRequest.Headers.Add("X-Public-Consent","pollinations-public-v1");
+                                    resumeRequest.Content=new StringContent((string)reply.resume_ticket,Encoding.UTF8,"text/plain");
                                     // Reconcile via GET even if the response was lost.
-                                    try { using(var ack=await client.SendAsync(resume)) {} }
+                                    try { using(var ack=await client.SendAsync(resumeRequest)) {} }
                                     catch(HttpRequestException) {}
                                     catch(TaskCanceledException) {}
                                     catch(IOException) {}
