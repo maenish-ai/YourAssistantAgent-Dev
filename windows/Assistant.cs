@@ -121,7 +121,44 @@ class WikiResults { public WikiPage[] items { get; set; } public WikiPage[] page
 class Assistant : Form {
     const string VersionLabel = "0.2.0-preview.14";
     readonly System.Threading.CancellationTokenSource pollCancel = new System.Threading.CancellationTokenSource();
+    dynamic speaker;
+    void StopReading() {
+        if(speaker==null) return;
+        try { speaker.Speak("",3); }
+        catch(Exception) {}
+        finally { speaker=null; }
+    }
+    void ReadReply() {
+        try {
+            if(speaker!=null && speaker.Status.RunningState==2) { StopReading(); return; }
+            string words=chat.SelectedText;
+            if(String.IsNullOrWhiteSpace(words)) {
+                words=chat.Text;
+                const string mark="المساعد • ";
+                int start=words.LastIndexOf(mark,StringComparison.Ordinal);
+                if(start>=0) words=words.Substring(start+mark.Length);
+            }
+            if(String.IsNullOrWhiteSpace(words)) return;
+            speaker=Activator.CreateInstance(Type.GetTypeFromProgID("SAPI.SpVoice",true));
+            dynamic voices=speaker.GetVoices();
+            for(int i=0;i<voices.Count;i++) {
+                dynamic voice=voices.Item(i);
+                int language;
+                string locale=voice.GetAttribute("Language");
+                if(Int32.TryParse(locale.Split(';')[0],System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture,out language) && (language & 1023)==1) {
+                    speaker.Voice=voice;
+                    speaker.Speak(words.Substring(0,Math.Min(words.Length,3500)),19); // asynchronous, purge, plain text
+                    return;
+                }
+            }
+            StopReading();
+            status.Text="ثبّت صوتاً عربياً في ويندوز";
+        } catch(Exception) { StopReading(); status.Text="تعذّرت القراءة بصوت النظام"; }
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e) {
+        StopReading();
         pollCancel.Cancel();
         base.OnFormClosing(e);
     }
@@ -356,13 +393,20 @@ class Assistant : Form {
             }
             await Run(false,false,false,false,null,true);
         };
-        var pair=new TableLayoutPanel { ColumnCount=2, RowCount=1, Margin=System.Windows.Forms.Padding.Empty };
-        pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-        pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        var pair=new TableLayoutPanel { ColumnCount=3, RowCount=1, Margin=System.Windows.Forms.Padding.Empty };
+        foreach(int percent in new[]{33,34,33}) pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,percent));
+        var tools=new Button {Text="المكتبة والصوت",Dock=DockStyle.Fill};
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("ملفاتي",null,async delegate { if(sync.Enabled) await Run(false,library:"ملفاتي"); });
+        menu.Items.Add("مهاراتي",null,async delegate { if(sync.Enabled) await Run(false,library:"مهاراتي"); });
+        menu.Items.Add("قراءة الرد أو إيقاف الصوت",null,delegate { ReadReply(); });
+        tools.Click+=delegate { menu.Show(tools,0,tools.Height); };
+        tools.Disposed+=delegate { menu.Dispose(); };
         direct.Text="اسأل بدون خادم";
         direct.Dock=sync.Dock=DockStyle.Fill;
         pair.Controls.Add(direct);
         pair.Controls.Add(sync);
+        pair.Controls.Add(tools);
         send.EnabledChanged += delegate { direct.Enabled=send.Enabled; };
         direct.Click += async delegate { await AskPublic(); };
         Control[] controls = { new Label {Text=Text, Font=new Font("Segoe UI",16,FontStyle.Bold)},
@@ -674,7 +718,7 @@ class Assistant : Form {
         }
     }
 
-    async Task Run(bool resume, bool latest=false, bool replyToLast=false, bool createImages=false, string source=null, bool project=false) {
+    async Task Run(bool resume, bool latest=false, bool replyToLast=false, bool createImages=false, string source=null, bool project=false, string library=null) {
         makeAd.Visible=false;
         demo.Visible=true;
         ready=null;
@@ -692,7 +736,7 @@ class Assistant : Form {
                 token.Text=job.token;
                 if(job.draft) { prompt.Text=job.prompt; status.Text="مسودة لم تُنفذ"; return; }
             } else {
-                job=new Job {calculator=project,images=createImages,ad=source!=null,parent=source,host=host.Text.Trim().TrimEnd('/'),token=token.Text.Trim(),id=Guid.NewGuid().ToString(),prompt=prompt.Text.Trim()};
+                job=new Job {calculator=project,images=createImages,ad=source!=null,parent=source,host=host.Text.Trim().TrimEnd('/'),token=token.Text.Trim(),id=Guid.NewGuid().ToString(),prompt=library??prompt.Text.Trim()};
                 if (!Regex.IsMatch(job.host,@"^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$") ||
                     !Regex.IsMatch(job.token,@"^(?:m1[.][a-f0-9]{64}[.])?[a-zA-Z0-9_-]{32,128}$") || (!latest && (job.prompt.Length==0 || Encoding.UTF8.GetByteCount(job.prompt)>8192))) {
                     follow.Enabled=canFollow; status.Text="تحقق من عنوان HTTPS والمفتاح ونص الرسالة"; return;
@@ -705,7 +749,7 @@ class Assistant : Form {
                     job.parent=targets[choices.SelectedIndex];
                 }
                 if(latest) { job.id="latest"; job.prompt=null; }
-                else { Save(job); prompt.Clear(); }
+                else if(library==null) { Save(job); prompt.Clear(); }
             }
             status.Text="جارٍ الاتصال…";
             bool resumeSent=false;
@@ -728,6 +772,12 @@ class Assistant : Form {
                         if(code!=200 && code!=202) throw new IOException();
                         var reply=json.Deserialize<Job>(await response.Content.ReadAsStringAsync());
                         if(reply.prompt==null || (code==200)!=(reply.result!=null)) throw new IOException();
+                        if(library!=null) {
+                            if(!reply.local_note || reply.prompt!=library || reply.action!="clarify") throw new IOException();
+                            chat.Text=reply.result;
+                            status.Text="مكتبة المحرّك";
+                            return;
+                        }
                         if(reply.action!=null) {
                             if(code!=200 || job.prompt==null || job.prompt!=reply.prompt || !path.StartsWith("/jobs/")) throw new IOException();
                             if(reply.action=="open_file") {

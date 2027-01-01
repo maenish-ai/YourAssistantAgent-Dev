@@ -166,6 +166,16 @@ public class MainActivity extends Activity {
         });
         sync = add(new Button(this), "تحديث سجل الجهازين", 15, 0xff174943, 0xffd3eae6);
         sync.setOnClickListener(v -> submit(true, false));
+        add(new Button(this),"ملفاتي ومهاراتي",15,0xff174943,0xffd3eae6).setOnClickListener(v->{
+            if(!sync.isEnabled()) return;
+            confirmation=new android.app.AlertDialog.Builder(this).setTitle("مكتبة المحرّك")
+                .setItems(new String[]{"ملفاتي","مهاراتي"},(dialog,position)->{
+                    if(!sync.isEnabled()) return;
+                    submit(false,false,false,null,false,position==0?"ملفاتي":"مهاراتي");
+                }).show();
+        });
+        add(new Button(this),"قراءة الرد أو إيقاف الصوت",15,0xff174943,0xffd3eae6)
+            .setOnClickListener(v->readSelection());
         demo = add(new Button(this), "تجربة محلية • تحويل النص إلى قائمة", 15, 0xff174943, 0xffd3eae6);
         demo.setOnClickListener(v -> {
             setFollow(false);
@@ -423,9 +433,12 @@ public class MainActivity extends Activity {
         submit(latest,continuation,createImages,source,false);
     }
     private void submit(boolean latest, boolean continuation, boolean createImages, String source, boolean project) {
+        submit(latest,continuation,createImages,source,project,null);
+    }
+    private void submit(boolean latest, boolean continuation, boolean createImages, String source, boolean project, String library) {
         String base = host.getText().toString().trim();
         String secret = token.getText().toString().trim();
-        String text = prompt.getText().toString().trim();
+        String text = library==null ? prompt.getText().toString().trim() : library;
         if (createImages && (text.getBytes(UTF_8).length>1200 || text.contains("\n") || text.contains("\r"))) {
             status.setText("اكتب وصفاً بسطر واحد حتى ١٢٠٠ بايت"); return;
         }
@@ -456,7 +469,8 @@ public class MainActivity extends Activity {
                 if (!targets.get(0).equals(prior.getString("id"))) throw new IOException();
                 job.put("parent", targets.get(choices.getSelectedItemPosition()));
             }
-            if (latest) {
+            if (library!=null) job.put("library",true);
+            else if (latest) {
                 job.put("id", "latest");
                 job.remove("prompt");
             } else {
@@ -692,6 +706,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (generation != epoch) return;
                     try {
+                        if(job.optBoolean("library")) {
+                            if(!response.optBoolean("local_note") || !job.getString("prompt").equals(response.optString("prompt")))
+                                throw new IOException();
+                            result.setText(response.getString("result"));
+                            busy(false);
+                            status.setText("مكتبة المحرّك");
+                            return;
+                        }
                         if(response.has("action")) { review(job,response,generation); return; }
                         if ("latest".equals(job.getString("id"))) {
                             String id = response.getString("id");
@@ -827,6 +849,47 @@ public class MainActivity extends Activity {
             }
         } finally { c.disconnect(); }
     }
+    private android.speech.tts.TextToSpeech reader;
+    private int speechSession;
+
+    private void stopReading() {
+        speechSession++;
+        if(reader!=null) {
+            reader.stop();
+            reader.shutdown();
+            reader=null;
+        }
+    }
+
+    private void readSelection() {
+        if(reader!=null && reader.isSpeaking()) { stopReading(); return; }
+        String text=result.getText().toString();
+        int a=result.getSelectionStart(), b=result.getSelectionEnd();
+        if(a>=0 && b>=0 && a!=b) text=text.substring(Math.min(a,b),Math.max(a,b));
+        else if(text.contains("المساعد • ")) text=text.substring(text.lastIndexOf("المساعد • ")+"المساعد • ".length());
+        if(text.trim().isEmpty()) { status.setText("لا يوجد نص للقراءة"); return; }
+        stopReading();
+        final String message=text.substring(0,Math.min(text.length(),3500));
+        int session=speechSession;
+        reader=new android.speech.tts.TextToSpeech(this,code->runOnUiThread(()->{
+            if(session!=speechSession || reader==null) return;
+            java.util.Set<android.speech.tts.Voice> voices=code==android.speech.tts.TextToSpeech.SUCCESS ? reader.getVoices() : null;
+            if(voices!=null) for(android.speech.tts.Voice voice:voices) {
+                if(!"ar".equals(voice.getLocale().getLanguage()) || voice.isNetworkConnectionRequired()
+                    || voice.getFeatures().contains(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                if(reader.setVoice(voice)==android.speech.tts.TextToSpeech.SUCCESS &&
+                    reader.speak(message,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"reply")==android.speech.tts.TextToSpeech.SUCCESS) return;
+            }
+            stopReading();
+            status.setText("ثبّت صوتاً عربياً على الجهاز للقراءة دون إنترنت");
+        }));
+    }
+
+    @Override protected void onStop() {
+        stopReading();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
         if (confirmation != null) confirmation.dismiss();
         epoch++;
