@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
         scroll.addView(panel);
         setContentView(scroll);
         add(new TextView(this), "مساعدي السحابي", 27, 0xff103f43, 0);
-        add(new TextView(this), BuildConfig.VERSION_NAME + "  •  جديد • أكمل إعلان مطعمك دون إعادة كتابة الطلب", 14, 0xff306468, 0);
+        add(new TextView(this), BuildConfig.VERSION_NAME + "  •  جديد • مكتبة ومهارات وقراءة صوتية • جرّب «اكتشف أدوات الصور»", 14, 0xff306468, 0);
         host = field("عنوان خادمك الخاص  https://");
         host.setTextDirection(View.TEXT_DIRECTION_LTR);
         token = field("مفتاح الاتصال أو رمز الاقتران");
@@ -139,13 +139,7 @@ public class MainActivity extends Activity {
         View.OnClickListener confirmSearch = v -> {
             boolean github = v == projects;
             String query=prompt.getText().toString().trim();
-            if (query.isEmpty() || query.length()>160 || query.contains("\n")) {
-                status.setText("اكتب عبارة بحث في سطر واحد حتى ١٦٠ حرفاً"); return;
-            }
-            confirmation = new android.app.AlertDialog.Builder(this).setTitle(github ? "إرسال إلى GitHub؟" : "إرسال إلى ويكيبيديا العربية؟")
-                .setMessage("سيُرسل هذا النص فقط للبحث العام. تجنّب المعلومات الخاصة.\n\n"+query)
-                .setNegativeButton("إلغاء",null)
-                .setPositiveButton("بحث",(dialog,which)->searchPublic(query,github)).show();
+            confirmPublic(query,github);
         };
         projects.setOnClickListener(confirmSearch);
         search.setOnClickListener(confirmSearch);
@@ -197,7 +191,15 @@ public class MainActivity extends Activity {
             if (result.length() == 0) { status.setText("لا يوجد نص للحفظ"); return; }
             chooseFile(result.getText().toString(), "text/plain", "assistant.txt");
         });
-        send.setOnClickListener(v -> submit(false, false));
+        send.setOnClickListener(v -> {
+            String text=prompt.getText().toString().trim();
+            if(text.startsWith("ابحث عن مشاريع ")) confirmPublic(text.substring("ابحث عن مشاريع ".length()).trim(),true);
+            else if(text.startsWith("ابحث عن ")) confirmPublic(text.substring("ابحث عن ".length()).trim(),false);
+            else if(text.equals("اكتشف أدوات الصور")) confirmPublic("topic:text-to-image",true);
+            else if(text.equals("اكتشف أدوات الفيديو")) confirmPublic("topic:text-to-video",true);
+            else if(text.equals("اكتشف أدوات الصوت")) confirmPublic("topic:text-to-speech",true);
+            else submit(false,false);
+        });
         retry.setOnClickListener(v -> restore());
         restore();
     }
@@ -545,6 +547,16 @@ public class MainActivity extends Activity {
             });
         });
     }
+    private void confirmPublic(String query, boolean github) {
+            if (query.isEmpty() || query.length()>160 || query.matches("(?s).*[\\p{Cc}\\p{Cf}].*")) {
+                status.setText("اكتب عبارة بحث في سطر واحد حتى ١٦٠ حرفاً"); return;
+            }
+            confirmation = new android.app.AlertDialog.Builder(this).setTitle(github ? "إرسال إلى GitHub؟" : "إرسال إلى ويكيبيديا العربية؟")
+                .setMessage("سيُرسل هذا النص فقط للبحث العام. تجنّب المعلومات الخاصة.\n\n"+query)
+                .setNegativeButton("إلغاء",null)
+                .setPositiveButton("بحث",(dialog,which)->searchPublic(query,github)).show();
+    }
+
     private void searchPublic(String query, boolean github) {
         busy(true);
         int ticket=++epoch;

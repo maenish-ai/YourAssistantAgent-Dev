@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
-[assembly:System.Reflection.AssemblyVersion("0.2.0.14")]
+[assembly:System.Reflection.AssemblyVersion("0.2.0.15")]
 
 class Delivery { public string source_sha256 { get; set; } public string project_sha256 { get; set; } public string video_sha256 { get; set; } public string archive_sha256 { get; set; } }
 class Job {
@@ -119,7 +119,7 @@ class WikiPage {
 }
 class WikiResults { public WikiPage[] items { get; set; } public WikiPage[] pages { get; set; } }
 class Assistant : Form {
-    const string VersionLabel = "0.2.0-preview.14";
+    const string VersionLabel = "0.2.0-preview.15";
     readonly System.Threading.CancellationTokenSource pollCancel = new System.Threading.CancellationTokenSource();
     dynamic speaker;
     void StopReading() {
@@ -434,7 +434,7 @@ class Assistant : Form {
         search.Text="بحث ويكيبيديا";
         search.Click += async delegate { await SearchPublic(false); };
         chat.BackColor=Color.White;
-        chat.Text="جديد • أكمل إعلان مطعمك دون إعادة كتابة الطلب. اكتب اسم المتجر واضغط «فواتير ZIP دون خادم» لإنشاء مشروع محلي.";
+        chat.Text="جديد • مكتبة ومهارات وقراءة صوتية. جرّب «اكتشف أدوات الصور». اكتب اسم المتجر واضغط «فواتير ZIP دون خادم» لإنشاء مشروع محلي.";
         prompt.Multiline=true;
         export.Text="حفظ TXT أو CSV";
         export.Click += delegate {
@@ -463,7 +463,15 @@ class Assistant : Form {
         restore.Text="استعادة آخر مهمة";
         demo.Text="قائمة محلية";
         demo.Click += delegate { follow.Enabled=false; csv=null; chat.Text=Checklist(prompt.Text); status.Text="تجربة محلية بدون نموذج أو اتصال"; };
-        send.Click += async delegate { await Run(false); };
+        send.Click += async delegate {
+            string text=prompt.Text.Trim();
+            if(text.StartsWith("ابحث عن مشاريع ",StringComparison.Ordinal)) await SearchPublic(true,text.Substring("ابحث عن مشاريع ".Length).Trim());
+            else if(text.StartsWith("ابحث عن ",StringComparison.Ordinal)) await SearchPublic(false,text.Substring("ابحث عن ".Length).Trim());
+            else if(text=="اكتشف أدوات الصور") await SearchPublic(true,"topic:text-to-image");
+            else if(text=="اكتشف أدوات الفيديو") await SearchPublic(true,"topic:text-to-video");
+            else if(text=="اكتشف أدوات الصوت") await SearchPublic(true,"topic:text-to-speech");
+            else await Run(false);
+        };
         restore.Click += async delegate { await Run(true); };
         Shown += async delegate { if (!Environment.GetCommandLineArgs().Contains("--smoke") && File.Exists(file)) await Run(true); };
     }
@@ -570,9 +578,9 @@ class Assistant : Form {
         } catch(Exception) { status.Text="تعذّر الحصول على رد نصي. حاول لاحقاً"; }
         finally { projects.Enabled=search.Enabled=send.Enabled=sync.Enabled=restore.Enabled=calculate.Enabled=makeAd.Enabled=images.Enabled=demo.Enabled=true; }
     }
-    async Task SearchPublic(bool github) {
-        string query=prompt.Text.Trim();
-        if(query.Length==0 || query.Length>160 || query.Contains("\n")) {
+    async Task SearchPublic(bool github,string requested=null) {
+        string query=requested ?? prompt.Text.Trim();
+        if(query.Length==0 || query.Length>160 || Regex.IsMatch(query,@"[\p{Cc}\p{Cf}]")) {
             status.Text="اكتب عبارة بحث في سطر واحد حتى ١٦٠ حرفاً"; return;
         }
         if(MessageBox.Show(this,"سيُرسل هذا النص فقط للبحث العام. تجنّب المعلومات الخاصة.\n\n"+query,
