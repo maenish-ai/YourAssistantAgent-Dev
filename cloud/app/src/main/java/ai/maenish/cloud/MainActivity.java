@@ -634,12 +634,26 @@ public class MainActivity extends Activity {
         if(!job.has("prompt") || job.has("parent") || job.optBoolean("images") || job.optBoolean("calculator")
                 || !job.getString("prompt").equals(response.getString("prompt"))) throw new IOException();
         String action=response.getString("action"), spec=response.getString("result");
+        if ("open_file".equals(action)) {
+            if(!job.getString("prompt").startsWith("افتح ملف ") || !UUID.fromString(spec).toString().equals(spec))
+                throw new IOException();
+            job.remove("prompt");
+            job.put("id",spec);
+            store.save(job);
+            fetch(job,++epoch,0);
+            return;
+        }
         job.put("draft",true);
         store.save(job);
         prompt.setText(job.getString("prompt"));
         busy(false);
         if ("clarify".equals(action)) {
             result.setText(spec);
+            if(response.optBoolean("local_note")) {
+                status.setText("مكتبة المحرّك");
+                prompt.setText("");
+                return;
+            }
             status.setText("وضّح الطلب");
             if(response.optJSONArray("restaurant_fields")!=null) editRestaurant(job,response.getJSONArray("restaurant_fields"),generation);
             return;

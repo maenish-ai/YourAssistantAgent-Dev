@@ -3,6 +3,7 @@ import hmac
 import secrets
 import hashlib
 import image_service
+import owner_library
 import ad_service
 import calculator
 import content_filter
@@ -28,6 +29,7 @@ wake = threading.Event()
 def init():
     with transaction(DB) as db:
         image_service.init_images(db)
+        owner_library.init(db)
         db.execute("CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, state TEXT, manifest TEXT)")
         db.execute("UPDATE projects SET state='interrupted' WHERE state='running'")
         db.execute("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, prompt TEXT, result TEXT)")
@@ -403,6 +405,10 @@ class Handler(BaseHTTPRequestHandler):
                         "SELECT 1 FROM jobs WHERE id=? AND result IS NOT NULL", (parent,)).fetchone()):
                     return self.send_error(409)
                 if not (images or project or parent) and self.headers.get("X-Plan")=="arabic-v1":
+                    if not db.execute("SELECT 1 FROM jobs WHERE id=?", (key,)).fetchone():
+                        library = owner_library.command(db, DB, prompt)
+                        if library:
+                            return self.send_payload(dict(prompt=prompt, **library), 200)
                     details = {}
                     proposal = planner.propose(prompt, details=details)
                     if proposal and not db.execute("SELECT 1 FROM jobs WHERE id=?", (key,)).fetchone():

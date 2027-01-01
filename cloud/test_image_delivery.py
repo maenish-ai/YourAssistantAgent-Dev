@@ -54,6 +54,38 @@ class ImageDelivery(unittest.TestCase):
         conn.close()
         return response.status, data
 
+    def test_owner_skills_survive_restart_and_require_review(self):
+        self.prepare_beach()
+        path="/jobs/"+"f"*36
+        def plan(text):
+            status,body=self.call(path,text.encode(),plan=True)
+            self.assertEqual(status,200)
+            return json.loads(body)
+        with patch.object(image_service,"fetch") as fetch:
+            self.assertEqual(self.call(path,"ملفاتي".encode(),owner=False,plan=True)[0],401)
+            self.assertIn("1 • صور",plan("ملفاتي")["result"])
+            self.assertEqual(plan("افتح ملف ١")["result"],self.job)
+            self.assertTrue(plan("احفظ مهارة 1 باسم الغروب")["local_note"])
+            agent.init()
+            self.assertIn("الغروب",plan("مهاراتي")["result"])
+            repeat=plan("كرر مهارة الغروب")
+            self.assertEqual(repeat["action"],"images")
+            self.assertEqual(repeat["result"],agent.scene_check.SUNSET[1])
+            self.assertEqual(self.call("/images/"+"f"*36,repeat["result"].encode())[0],403)
+            self.assertFalse(agent.process())
+            fetch.assert_not_called()
+            question=plan("احذف مهارة الغروب")["result"]
+            self.assertIn("الغروب",plan("مهاراتي")["result"])
+            confirm=question.split("«")[1].split("»")[0]
+            self.assertIn("حُذف",plan(confirm)["result"])
+            self.assertEqual(plan("كرر مهارة الغروب")["action"],"clarify")
+            self.assertEqual(self.call("/artifacts/"+self.job+"/images.zip")[0],200)
+            plan("احفظ مهارة 1 باسم الغروب")
+            plan(confirm)
+            self.assertEqual(plan("كرر مهارة الغروب")["action"],"images")
+            with patch.object(ArtifactStore,"read",side_effect=ArtifactError("missing")):
+                self.assertEqual(plan("كرر مهارة الغروب")["action"],"clarify")
+
     def test_authenticated_delivery(self):
         request = "/images/"+self.job
         self.assertEqual(self.call(request,b"boat")[0],403)

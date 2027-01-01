@@ -20,6 +20,7 @@ class Job {
     public string project_state { get; set; }
     public Delivery delivery;
     public string image_state { get; set; }
+    public bool local_note { get; set; }
     public string[] restaurant_fields { get; set; }
     public object resume_ticket { get; set; }
     public bool CanResume() {
@@ -729,11 +730,24 @@ class Assistant : Form {
                         if(reply.prompt==null || (code==200)!=(reply.result!=null)) throw new IOException();
                         if(reply.action!=null) {
                             if(code!=200 || job.prompt==null || job.prompt!=reply.prompt || !path.StartsWith("/jobs/")) throw new IOException();
+                            if(reply.action=="open_file") {
+                                if(!job.prompt.StartsWith("افتح ملف ") || job.draft) throw new IOException();
+                                job.id=Guid.ParseExact(reply.result,"D").ToString();
+                                job.prompt=null;
+                                Save(job);
+                                waitClock.Restart();
+                                continue;
+                            }
                             job.draft=true;
                             Save(job);
                             bool calcPlan=reply.action=="calculator", campaignPlan=reply.action=="campaign";
                             if(reply.action=="clarify") {
                                 chat.Text=reply.result; prompt.Text=job.prompt; status.Text="وضّح الطلب";
+                                if(reply.local_note) {
+                                    prompt.Clear();
+                                    status.Text="مكتبة المحرّك";
+                                    return;
+                                }
                                 string updated=EditRestaurant(reply.restaurant_fields);
                                 if(updated==null) return;
                                 job.prompt=updated;
