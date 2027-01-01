@@ -978,6 +978,31 @@ class ImageDelivery(unittest.TestCase):
             self.assertNotEqual(fetch.call_args_list[0],fetch.call_args_list[2])
             self.assertEqual(self.call("/artifacts/"+self.job+"/images.zip")[0],200)
 
+    def test_ineligible_provider_preserves_partial_without_network(self):
+        self.assertEqual(self.call("/images/"+self.job,b"boat",consent=True)[0],202)
+        with patch.object(image_service,"fetch",return_value=b"test") as fetch, \
+                patch.object(image_service,"decode",side_effect=[png(1),png(2)]), \
+                patch.object(image_service.time,"time",return_value=1000) as clock:
+            for clock.return_value in (1000,1046):
+                self.assertTrue(agent.process())
+            agent.init()
+            clock.return_value=1092
+            self.review.reset_mock()
+            self.probe.reset_mock()
+            with patch.object(image_service,"VERIFIED_PROVIDERS",()):
+                self.assertTrue(agent.process())
+                self.assertFalse(agent.process())
+            self.review.assert_not_called()
+            self.probe.assert_not_called()
+            self.assertEqual(fetch.call_count,2)
+        with transaction(agent.DB) as db:
+            names=db.execute("SELECT name FROM image_parts WHERE id=? ORDER BY idx",(self.job,)).fetchall()
+        store=ArtifactStore(agent.DB+".files")
+        self.assertEqual([store.read(self.job,row[0]) for row in names],[png(1),png(2)])
+        reply=json.loads(self.call("/jobs/"+self.job)[1])
+        self.assertEqual(reply["result"],image_service.failure_message("unavailable"))
+        self.assertEqual(self.call("/artifacts/"+self.job+"/images.zip")[0],404)
+
     def test_restart_after_part_commit_and_before_packaging(self):
         self.call("/images/"+self.job,b"boat",consent=True)
         with patch.object(image_service,"fetch",return_value=b"test") as fetch, \
@@ -995,7 +1020,12 @@ class ImageDelivery(unittest.TestCase):
             with transaction(agent.DB) as db:
                 db.execute("INSERT INTO image_limits VALUES(?,?)",(image_service.CLASSIC.name,9000))
             agent.content_filter.check.reset_mock()
-            self.assertTrue(agent.process())
+            self.review.reset_mock()
+            self.probe.reset_mock()
+            with patch.object(image_service,"VERIFIED_PROVIDERS",()):
+                self.assertTrue(agent.process())
+            self.review.assert_not_called()
+            self.probe.assert_not_called()
             self.assertEqual(agent.content_filter.check.call_count,3)
             self.assertEqual(fetch.call_count,3)
             self.assertEqual(self.call("/artifacts/"+self.job+"/images.zip")[0],200)
