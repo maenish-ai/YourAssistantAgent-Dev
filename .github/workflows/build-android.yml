@@ -113,6 +113,13 @@ jobs:
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am instrument -w -e class ai.maenish.cloud.PollingTest ai.maenish.cloud.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/polling.log"
           grep -E 'OK \(([5-9]|[1-9][0-9]+) tests\)' "$RUNNER_TEMP/polling.log"
+          adb reverse tcp:8791 tcp:8791
+          AGENT_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa python3 ci_resume.py &
+          fixture=$!
+          adb shell am instrument -w -e class 'ai.maenish.cloud.RecoveryTest#resumeConsent' ai.maenish.cloud.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/resume.log"
+          grep -F 'OK (1 test)' "$RUNNER_TEMP/resume.log"
+          wait "$fixture"
+          adb shell pm clear ai.maenish.cloud
           for method in localInvoice publicProbe reopen coldStart; do
             adb shell am force-stop ai.maenish.cloud
             adb shell am instrument -w -e class "ai.maenish.cloud.RecoveryTest#$method" ai.maenish.cloud.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/$method.log"

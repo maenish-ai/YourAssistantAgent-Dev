@@ -239,7 +239,12 @@ class Assistant : Form {
     }
 
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
-    readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishCloud","job.dat");
+    readonly string file =
+#if CI_TEST
+        Environment.GetCommandLineArgs().Contains("--verify-resume")
+            ? Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".dat") :
+#endif
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishCloud","job.dat");
 
     static byte[] InvoiceZip(string shop) {
         if(String.IsNullOrWhiteSpace(shop) || !Regex.IsMatch(shop,@"\A[ء-غف-ي0-9 ]{1,40}\z")) throw new ArgumentException();
@@ -788,6 +793,33 @@ class Assistant : Form {
         } catch(Exception) { if(!IsDisposed) status.Text="تعذّر الاتصال أو فتح التخزين الآمن. جرّب الاستعادة"; }
         finally { if(!IsDisposed) projects.Enabled=search.Enabled=sync.Enabled=send.Enabled=restore.Enabled=calculate.Enabled=makeAd.Enabled=images.Enabled=demo.Enabled=host.Enabled=token.Enabled=true; }
     }
+#if CI_TEST
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetActiveWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+
+    async Task<bool> VerifyResumeDialog(bool accept) {
+        bool clicked=false;
+        using(var timer=new System.Windows.Forms.Timer {Interval=100}) {
+            timer.Tick += delegate {
+                var dialog=GetActiveWindow();
+                if(dialog==IntPtr.Zero || dialog==Handle) return;
+                var button=GetDlgItem(dialog,accept?6:7); // IDYES / IDNO
+                if(button==IntPtr.Zero) return;
+                timer.Stop();
+                clicked=true;
+                SendMessage(button,0x00F5,IntPtr.Zero,IntPtr.Zero); // BM_CLICK
+            };
+            timer.Start();
+            await Run(false,true);
+        }
+        return clicked && chat.Text.Contains(accept?"resume-complete":"paused")
+            && Read().resume_ticket==null && !json.Serialize(Read()).Contains("0123456789abcdef0123456789abcdef");
+    }
+#endif
     [STAThread] static int Main(string[] args) {
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
@@ -838,7 +870,7 @@ class Assistant : Form {
                 }
                 return 0;
             }
-            if(args.Contains("--verify-sync") || args.Contains("--verify-restart") || args.Contains("--relay-send") || args.Contains("--relay-receive")) {
+            if(args.Contains("--verify-resume") || args.Contains("--verify-sync") || args.Contains("--verify-restart") || args.Contains("--relay-send") || args.Contains("--relay-receive")) {
                 // Trust only this run's exact leaf, inside the separate test executable.
                 System.Net.ServicePointManager.ServerCertificateValidationCallback =
                     (sender, cert, chain, errors) => {
@@ -851,6 +883,14 @@ class Assistant : Form {
                     };
                 int exit=1;
                 app.Shown += async delegate {
+                    if(args.Contains("--verify-resume")) {
+                        app.host.Text="https://localhost:8791";
+                        app.token.Text=Environment.GetEnvironmentVariable("AGENT_TOKEN");
+                        if(await app.VerifyResumeDialog(false) && await app.VerifyResumeDialog(true)) exit=0;
+                        File.Delete(app.file);
+                        app.Close();
+                        return;
+                    }
                     if(args.Contains("--verify-restart")) {
                         for(int i=0;i<150 && !app.follow.Enabled;i++) await Task.Delay(100);
                         var saved=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".txt");

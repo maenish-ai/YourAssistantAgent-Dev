@@ -5,6 +5,40 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RecoveryTest {
+    @Test public void resumeConsent() throws Exception {
+        try (ActivityScenario<MainActivity> app=ActivityScenario.launch(MainActivity.class)) {
+            for (boolean accept : new boolean[]{false,true}) {
+                app.onActivity(a -> {
+                    a.host.setText("https://127.0.0.1:8791");
+                    a.token.setText("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+                    assertTrue(a.sync.performClick());
+                });
+                boolean[] clicked={false};
+                for(int i=0;i<150 && !clicked[0];i++) {
+                    app.onActivity(a -> {
+                        if(a.confirmation==null || !a.confirmation.isShowing()) return;
+                        assertTrue(a.result.getText().toString().contains("paused"));
+                        int button=accept ? android.content.DialogInterface.BUTTON_POSITIVE
+                                          : android.content.DialogInterface.BUTTON_NEGATIVE;
+                        clicked[0]=a.confirmation.getButton(button).performClick();
+                    });
+                    Thread.sleep(100);
+                }
+                assertTrue(clicked[0]);
+                boolean[] done={false};
+                for(int i=0;i<150 && !done[0];i++) {
+                    app.onActivity(a -> done[0]=a.sync.isEnabled() && !a.confirmation.isShowing()
+                        && a.result.getText().toString().contains(accept?"resume-complete":"paused"));
+                    if(!done[0]) Thread.sleep(100);
+                }
+                assertTrue(done[0]);
+                String saved=new Store(androidx.test.platform.app.InstrumentationRegistry
+                    .getInstrumentation().getTargetContext()).load().toString();
+                assertFalse(saved.contains("resume_ticket"));
+                assertFalse(saved.contains("0123456789abcdef0123456789abcdef"));
+            }
+        }
+    }
     @Test public void localInvoice() throws Exception {
         android.content.res.AssetManager assets=androidx.test.platform.app.InstrumentationRegistry
                 .getInstrumentation().getTargetContext().getAssets();

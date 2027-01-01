@@ -53,6 +53,16 @@ try {
     if ($LASTEXITCODE) { throw "First submit failed" }
     python -c "import os,ssl,urllib.request as u; r=u.Request('https://localhost:8787/jobs/12345678-1234-1234-1234-123456789abc','قائمة حليب'.encode(),{'Authorization':'Bearer '+os.environ['AGENT_TOKEN']},method='PUT'); print(u.urlopen(r,context=ssl.create_default_context(cafile=os.environ['AGENT_CERT']),timeout=10).status)"
     if ($LASTEXITCODE) { throw "Submit failed" }
+    $consent = Start-Process python -ArgumentList '../cloud/ci_resume.py' -PassThru
+    try {
+        Start-Sleep 2
+        if ($consent.HasExited) { throw "Resume fixture failed to start" }
+        $dialog = Start-Process .\Verify.exe -ArgumentList '--verify-resume' -PassThru
+        if (!$dialog.WaitForExit(40000)) { $dialog.Kill(); throw "Resume dialog timed out" }
+        if ($dialog.ExitCode -or !$consent.WaitForExit(5000) -or $consent.ExitCode) { throw "Resume flow failed" }
+    } finally {
+        if (!$consent.HasExited) { Stop-Process -Id $consent.Id }
+    }
     Write-Host "Opening Windows client"
     $test = Start-Process .\Verify.exe -ArgumentList '--verify-sync' -PassThru
     if (!$test.WaitForExit(60000)) { $test.Kill(); throw "Sync timed out" }
