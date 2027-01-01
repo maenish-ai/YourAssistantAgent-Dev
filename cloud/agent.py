@@ -1,5 +1,6 @@
 """Single-owner worker. Bind only to loopback behind an authenticated TLS gateway."""
 import hmac
+import secrets
 import hashlib
 import image_service
 import ad_service
@@ -207,6 +208,10 @@ def process(only_id=None, *, reuse_history=True):
                     result += " تعذّر التوليد، فاستخدمنا ثلاث صور سابقة مطابقة من سجلّك."
             if row[2]:
                 result = "إعلانك جاهز • ٣٠ ثانية" if manifest else "تعذّر تجهيز الإعلان. تحقق من الصور وFFmpeg والخط العربي على الخادم."
+            if (reason == "unavailable" and not manifest and row[2] is None
+                    and "\n" not in row[1] and posters.MARKER not in row[1]
+                    and image_service.resumable_parts(db, row[0])):
+                db.execute("INSERT OR REPLACE INTO image_resume VALUES(?,?)", (row[0], secrets.token_hex(16)))
             db.execute("UPDATE images SET state=?,manifest=? WHERE id=?", (state,manifest,row[0]))
             db.execute("UPDATE jobs SET result=? WHERE id=?", (result,row[0]))
             return True
@@ -269,10 +274,44 @@ class Handler(BaseHTTPRequestHandler):
     def artifact_sent(self, name, data):
         """Optional local session notification after a complete write."""
 
+    def resume_images(self, key, buffered_body):
+        if self.headers.get("X-Public-Consent") != image_service.CONSENT:
+            return self.send_error(403)
+        if self.headers.get("Content-Length") != "32":
+            return self.send_error(400)
+        raw = self.rfile.read(32) if buffered_body is None else buffered_body
+        if not re.fullmatch(b"[a-f0-9]{32}", raw):
+            return self.send_error(400)
+        with transaction(DB) as db:
+            # Consume the ticket only after validation, serializing concurrent retries.
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT prompt FROM image_resume JOIN jobs USING(id) JOIN images USING(id)
+                WHERE id=? AND ticket=? AND state='failed' AND manifest IS NULL
+                AND parent IS NULL AND result IS NOT NULL""", (key, raw.decode())).fetchone()
+            if not row or "\n" in row[0] or posters.MARKER in row[0]:
+                return self.send_error(409)
+            if image_service.CLASSIC not in image_service.ProviderRouter(image_service.VERIFIED_PROVIDERS).candidates("image"):
+                return self.send_error(409)
+            names = image_service.resumable_parts(db, key)
+            try:
+                store = ArtifactStore(DB+".files")
+                if not names or not all(image_service.valid_png(store.read(key, name)) for name in names):
+                    return self.send_error(409)
+            except (ArtifactError, OSError):
+                return self.send_error(409)
+            db.execute("DELETE FROM image_resume WHERE id=?", (key,))
+            db.execute("UPDATE images SET state='waiting' WHERE id=?", (key,))
+            db.execute("UPDATE jobs SET result=NULL WHERE id=?", (key,))
+        wake.set()
+        self.send_payload(dict(id=key, image_state="waiting", result=None), 202)
+
     def handle_job(self, *, buffered_body=None):
         self.connection.settimeout(10)
         if not self.authorized():
             return self.send_error(401)
+        resume = re.fullmatch("/images/([a-f0-9-]{36})/resume", self.path)
+        if resume and self.command == "PUT":
+            return self.resume_images(resume[1], buffered_body)
         download = re.fullmatch(r"/artifacts/([a-f0-9-]{36})/([a-f0-9]{64}[.]png|images[.]zip|project[.]zip|ad[.]mp4)", self.path)
         if download and self.command == "GET":
             with transaction(DB) as db:
@@ -415,6 +454,10 @@ class Handler(BaseHTTPRequestHandler):
                     payload["delivery"] = json.loads(calc[1])
             if media:
                 payload["image_state"] = media[0]
+                if media[0] == "failed" and self.command == "GET":
+                    ticket = db.execute("SELECT ticket FROM image_resume WHERE id=?", (row[2],)).fetchone()
+                    if ticket:
+                        payload["resume_ticket"] = ticket[0]
                 if not row[3] and row[1] is None:
                     stats = image_service.progress(db,row[2])
                     payload["image_progress"] = stats

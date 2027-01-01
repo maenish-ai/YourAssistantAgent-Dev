@@ -95,7 +95,23 @@ def preflight(campaign):
     return None
 
 
+def resumable_parts(db, key):
+    parts = db.execute("SELECT idx,name FROM image_parts WHERE id=? ORDER BY idx", (key,)).fetchall()
+    attempts = db.execute("SELECT slot,outcome FROM image_attempts WHERE id=? ORDER BY rowid", (key,)).fetchall()
+    indexes = list(range(len(parts)))
+    if (len(parts) not in (1, 2) or [i for i, _ in parts] != indexes
+            or len({name for _, name in parts}) != len(parts)
+            or not attempts or attempts[-1][1] != "decoded"
+            or any(status not in ("decoded", "duplicate", "scene_mismatch", "http_429", "classic_quota_402")
+                   for _, status in attempts)
+            or [slot % 3 for slot, status in attempts if status == "decoded"] != indexes
+            or any(not 0 <= slot < 9 or slot % 3 >= len(parts) for slot, _ in attempts)):
+        return []
+    return [name for _, name in parts]
+
+
 def init_images(db):
+    db.execute("CREATE TABLE IF NOT EXISTS image_resume(id TEXT PRIMARY KEY, ticket TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY, state TEXT, manifest TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS image_attempts(id TEXT, slot INTEGER, started REAL, outcome TEXT, PRIMARY KEY(id,slot))")
     db.execute("CREATE TABLE IF NOT EXISTS image_parts(id TEXT, idx INTEGER, name TEXT, PRIMARY KEY(id,idx))")

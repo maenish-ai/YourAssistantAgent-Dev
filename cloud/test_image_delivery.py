@@ -978,7 +978,46 @@ class ImageDelivery(unittest.TestCase):
             self.assertNotEqual(fetch.call_args_list[0],fetch.call_args_list[2])
             self.assertEqual(self.call("/artifacts/"+self.job+"/images.zip")[0],200)
 
-    def test_ineligible_provider_preserves_partial_without_network(self):
+    def test_owner_resumes_only_missing_image_once(self):
+        self.prepare_unavailable_partial()
+        agent.init()
+        path="/images/"+self.job+"/resume"
+        ticket=json.loads(self.call("/jobs/"+self.job)[1])["resume_ticket"].encode()
+        self.assertEqual(self.call(path,ticket,owner=False,consent=True)[0],401)
+        self.assertEqual(self.call(path,ticket)[0],403)
+        self.assertEqual(self.call(path,b"0"*32,consent=True)[0],409)
+        with patch.object(image_service,"VERIFIED_PROVIDERS",()):
+            self.assertEqual(self.call(path,ticket,consent=True)[0],409)
+        with transaction(agent.DB) as db:
+            db.execute("INSERT INTO image_limits VALUES(?,?)",(image_service.CLASSIC.name,1300))
+        with patch.object(image_service.time,"time",return_value=1200) as clock, \
+                patch.object(image_service,"fetch",return_value=b"test") as fetch, \
+                patch.object(image_service,"decode",return_value=png(3)):
+            self.assertEqual(self.call(path,ticket,consent=True)[0],202)
+            self.assertEqual(self.call(path,ticket,consent=True)[0],409)
+            self.assertFalse(agent.process())
+            fetch.assert_not_called()
+            clock.return_value=1301
+            self.assertTrue(agent.process())
+            fetch.assert_called_once()
+            self.assertEqual(self.call(path,ticket,consent=True)[0],409)
+        status,data=self.call("/artifacts/"+self.job+"/images.zip")
+        self.assertEqual(status,200)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            self.assertEqual([archive.read(n) for n in archive.namelist()],[png(1),png(2),png(3)])
+
+    def test_partial_resume_rejects_uncertain_or_missing_parts(self):
+        self.prepare_unavailable_partial()
+        path="/images/"+self.job+"/resume"
+        ticket=json.loads(self.call("/jobs/"+self.job)[1])["resume_ticket"].encode()
+        with patch.object(ArtifactStore,"read",side_effect=ArtifactError("missing")):
+            self.assertEqual(self.call(path,ticket,consent=True)[0],409)
+        with transaction(agent.DB) as db:
+            db.execute("INSERT INTO image_attempts VALUES(?,?,?,?)",(self.job,2,1092,"started"))
+        self.assertEqual(self.call(path,ticket,consent=True)[0],409)
+        self.assertFalse(agent.process())
+
+    def prepare_unavailable_partial(self):
         self.assertEqual(self.call("/images/"+self.job,b"boat",consent=True)[0],202)
         with patch.object(image_service,"fetch",return_value=b"test") as fetch, \
                 patch.object(image_service,"decode",side_effect=[png(1),png(2)]), \
