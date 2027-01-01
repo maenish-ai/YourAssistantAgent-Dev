@@ -34,6 +34,13 @@ jobs:
           "$RUNNER_TEMP/calc/bin/python" -m pip install --only-binary=:all: -r cloud/requirements-calculator.txt imageio-ffmpeg==0.6.0
           "$RUNNER_TEMP/calc/bin/python" -m pip install --only-binary=:all: segno==1.6.6 zxing-cpp==3.2.3 Pillow==13.0.0
           cd cloud
+          if ! command -v ffmpeg || ! command -v ffprobe || ! test -f /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
+          fi
+          ffmpeg -version
+          ffprobe -version
+          test -s /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf
           "$RUNNER_TEMP/calc/bin/python" -m unittest -v
       - uses: actions/setup-node@v6
         with:

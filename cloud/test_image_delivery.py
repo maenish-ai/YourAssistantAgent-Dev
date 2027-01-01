@@ -155,6 +155,47 @@ class ImageDelivery(unittest.TestCase):
         (store.root/ad/record["name"]).write_bytes(b"bad")
         self.assertEqual(self.call(url)[0],404)
 
+    def test_restaurant_draft_to_protected_mp4(self):
+        import shutil
+        if not (agent.ad_service.FONT.is_file() and shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("Requires FFmpeg, FFprobe and Noto Arabic")
+        route="/jobs/"+self.job
+        draft="اعملي إعلان لمطعمي مدته ٣٠ ثانية، اسمه دار الياسمين، الدعوة احجز طاولتك"
+        fields=json.loads(self.call(route,draft.encode(),plan=True)[1])["restaurant_fields"]
+        self.assertEqual(fields,["دار الياسمين","","احجز طاولتك"])
+        fields[1]="مشاوي على الفحم"
+        text="فيديو إعلاني لمطعم | "+" | ".join(fields)
+        plan=json.loads(self.call(route,text.encode(),plan=True)[1])
+        self.assertEqual(plan["action"],"campaign")
+        spec=plan["result"]
+        self.assertEqual(spec.splitlines()[1]," | ".join(fields))
+        self.assertEqual(self.call("/campaigns/"+self.job,spec.encode(),consent=True)[0],202)
+        scenes=[png(i) for i in (1,90,210)]
+        with patch.object(image_service,"fetch",return_value=b"fixture") as fetch, \
+                patch.object(image_service,"decode",side_effect=scenes), \
+                patch.object(agent.scene_check,"session"),patch.object(agent.scene_check,"check"), \
+                patch.object(image_service.time,"time",return_value=1000) as clock:
+            for clock.return_value in (1000,1046,1092):
+                self.assertTrue(agent.process())
+            self.assertEqual([c.args[0] for c in fetch.call_args_list],
+                             [agent.scene_check.TEMPLATES["مطعم"][1]]*3)
+        agent.init()
+        delivery=json.loads(self.call(route)[1])["delivery"]
+        self.assertEqual(delivery["scene_subject"],"food")
+        self.assertEqual(delivery["provider"],"FFmpeg")
+        self.assertEqual(delivery["cost"],0)
+        base="/artifacts/"+self.job+"/"
+        for name,digest in (("ad.mp4","video_sha256"),("images.zip","source_sha256")):
+            self.assertEqual(self.call(base+name,owner=False)[0],401)
+            status,data=self.call(base+name)
+            self.assertEqual(status,200)
+            self.assertEqual(hashlib.sha256(data).hexdigest(),delivery[digest])
+            if name=="ad.mp4":
+                self.assertEqual(data[4:8],b"ftyp")
+            else:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    self.assertEqual([archive.read(n) for n in archive.namelist()],scenes)
+
     def test_local_ffmpeg(self):
         import shutil
         if not (agent.ad_service.FONT.exists() and shutil.which("ffmpeg") and shutil.which("ffprobe")):
