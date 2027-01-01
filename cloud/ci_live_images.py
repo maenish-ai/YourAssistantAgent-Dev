@@ -14,6 +14,7 @@ import agent
 import content_filter
 import create_once
 import image_service
+from provider_router import CLASSIC_INTERVAL
 import scene_check
 
 
@@ -36,11 +37,19 @@ def models(root):
 def verify(root, topic, received, video_digest=None):
     with transaction(agent.DB) as db:
         rows = db.execute("SELECT id,manifest FROM images WHERE state='ready'").fetchall()
-        attempts = db.execute("SELECT started,outcome FROM image_attempts ORDER BY started").fetchall()
-    print("Image outcomes", [row[1] for row in attempts], flush=True)
-    if len(rows)!=1 or sum(outcome=="decoded" for _,outcome in attempts)!=3 or any(b[0]-a[0]<45 for a,b in zip(attempts,attempts[1:])):
-        raise RuntimeError("No verified delivery or invalid spacing")
-    key, raw = rows[0]
+        if len(rows) != 1:
+            raise RuntimeError("Expected exactly one completed image job")
+        key, raw = rows[0]
+        attempts = db.execute("SELECT slot,started,outcome FROM image_attempts WHERE id=? ORDER BY rowid",
+                              (key,)).fetchall()
+        parts = db.execute("SELECT idx,name FROM image_parts WHERE id=? ORDER BY idx", (key,)).fetchall()
+    print("Image outcomes", [row[2] for row in attempts], flush=True)
+    if ([slot % 3 for slot, _, outcome in attempts if outcome == "decoded"] != [0, 1, 2]
+            or any(outcome == "started" for _, _, outcome in attempts)
+            or any(b[1]-a[1] < CLASSIC_INTERVAL for a,b in zip(attempts,attempts[1:]))):
+        raise RuntimeError("Unverified job attempts or invalid spacing")
+    if [idx for idx, _ in parts] != [0, 1, 2] or len({name for _, name in parts}) != 3:
+        raise ValueError("Incomplete image parts")
     manifest = json.loads(raw)
     campaign = video_digest is not None
     if (manifest["provider"]!=("FFmpeg" if campaign else image_service.CLASSIC.name) or manifest["cost"]!=0
@@ -54,8 +63,12 @@ def verify(root, topic, received, video_digest=None):
         if z.namelist()!=["image-1.png","image-2.png","image-3.png"]:
             raise ValueError("Missing files")
         previews = []
-        for name in z.namelist():
-            image = z.read(name)
+        for member, (_, stored) in zip(z.infolist(), parts):
+            if member.file_size > 20 * 1024 * 1024:
+                raise ValueError("Oversized image")
+            image = z.read(member)
+            if hashlib.sha256(image).hexdigest()+".png" != stored or not image_service.valid_png(image):
+                raise ValueError("ZIP image does not match the generated part")
             preview = content_filter.check(image)
             scene_check.check(image,topic)
             if not image_service.distinct_preview(preview, previews):

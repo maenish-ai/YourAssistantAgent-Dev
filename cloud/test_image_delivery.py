@@ -666,6 +666,30 @@ class ImageDelivery(unittest.TestCase):
                 self.assertTrue(agent.process())
         return agent.planner.propose("فيديو إعلاني لرحلة شاطئية")[1]
 
+    def test_live_proof_binds_attempts_and_download_to_same_job(self):
+        import ci_live_images
+        self.prepare_beach()
+        path="/artifacts/"+self.job+"/images.zip"
+        self.assertEqual(self.call(path,owner=False)[0],401)
+        status,data=self.call(path)
+        self.assertEqual(status,200)
+        root=Path(agent.DB).parent/"proof"
+        folder=root/self.job
+        folder.mkdir(parents=True)
+        (folder/"images.zip").write_bytes(data)
+        digest=hashlib.sha256(data).hexdigest()
+        with patch.object(agent.scene_check,"check"), patch.object(ci_live_images,"print"):
+            ci_live_images.verify(root,"beach",digest)
+            with transaction(agent.DB) as db:
+                db.execute("UPDATE image_attempts SET id='other' WHERE id=? AND slot=2",(self.job,))
+            with self.assertRaisesRegex(RuntimeError,"attempts"):
+                ci_live_images.verify(root,"beach",digest)
+            with transaction(agent.DB) as db:
+                db.execute("UPDATE image_attempts SET id=? WHERE id='other'",(self.job,))
+                db.execute("UPDATE image_parts SET name=? WHERE id=? AND idx=2",("0"*64+".png",self.job))
+            with self.assertRaisesRegex(ValueError,"generated part"):
+                ci_live_images.verify(root,"beach",digest)
+
     def test_campaign_timeout_rechecks_exact_history(self):
         spec=self.prepare_beach()
         key="a"*36
