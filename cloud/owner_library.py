@@ -119,7 +119,20 @@ def command(db, database, text):
             titles.append(f"{number} • {kind} • {spec.splitlines()[-1][:64]}")
         if len(rows)>10:
             titles.append(f"للمزيد اكتب «ملفاتي {page+1}»")
-        return note("\n".join(titles+[HELP]))
+        return note("\n".join(titles+[HELP, "لتطوير نسخة جديدة اكتب «عدل مشروع 1 أضف الشحن»."]))
+    edit=re.fullmatch(r"(?:عدّل|عدل|طور|طوّر) مشروع ([0-9٠-٩]{1,16}) (.+)",text)
+    if edit:
+        row=db.execute(READY+" AND j.rowid=?",(int(edit[1]),)).fetchone()
+        if not row or not row[4]:
+            return note("اختر رقم مشروع جاهز من «ملفاتي».")
+        try:
+            _,spec,_,_=checked_plan(database,row)
+            action,result=planner.revise_project(spec,edit[2])
+        except (ValueError,KeyError,TypeError,OSError):
+            return note("تعذّر التحقق من ملف المشروع. بقي الأصل دون تغيير.")
+        return dict(action=action,result=result)
+    if text.startswith(("عدّل مشروع","عدل مشروع","طور مشروع","طوّر مشروع")):
+        return note("اكتب مثلاً «عدل مشروع 1 أضف الشحن» أو «عدل مشروع 1 اطرح نسبة الخصم».")
     op=re.fullmatch(r"(افتح ملف|احفظ مهارة) ([0-9٠-٩]{1,16})(?: باسم ("+NAME+r"))?",text)
     if op:
         row=db.execute(READY+" AND j.rowid=?",(int(op[2]),)).fetchone()

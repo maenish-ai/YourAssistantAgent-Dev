@@ -104,6 +104,39 @@ def restaurant_plan(match, details=None):
     return "campaign", visual + "\n" + " | ".join(lines)
 
 
+def revise_project(spec, change):
+    """Build a new proposal from a verified project, never edit the original ZIP."""
+    bill = invoice.SPEC.fullmatch(spec)
+    title, *fields, formula = [part.strip() for part in spec.split("|")]
+    rename = re.fullmatch(r"(?:باسم|بإسم) (.+)", change)
+    if rename:
+        if bill:
+            return invoice.propose("فواتير باسم "+rename[1])
+        title = rename[1]
+        if not re.fullmatch(r"[ء-غف-ي0-9 ]{1,28}", title) or title.startswith("حاسبة فواتير"):
+            return "clarify", "اكتب اسماً عربياً حتى ٢٨ حرفاً."
+    elif bill:
+        return "clarify", "لتخصيص مشروع الفواتير اكتب «عدل مشروع 1 باسم دار الياسمين»."
+    else:
+        extra = re.fullmatch(r"(أضف نسبة|اضف نسبة|اطرح نسبة|أضف|اضف|اطرح) ([ء-غف-ي0-9 ]{1,28})", change)
+        if not extra or len(fields)>=len(VARIABLES):
+            return "clarify", "يمكن إضافة أو طرح حقل حتى ستة مدخلات. مثال «عدل مشروع 1 أضف الشحن»."
+        operation, label = extra.groups()
+        percent = operation.endswith("نسبة")
+        if not label or label=="نسبة" or not re.search("[ء-غف-ي]", label):
+            return "clarify", "ما اسم المدخل الجديد؟"
+        name = ("نسبة " if percent else "") + label
+        if name in fields or len(name)>28:
+            return "clarify", "اختر اسماً مختلفاً حتى ٢٨ حرفاً."
+        variable = VARIABLES[len(fields)]
+        sign = "-" if operation.startswith("اطرح") else "+"
+        formula = f"({formula})" + (f"*(1{sign}{variable}/100)" if percent else sign+variable)
+        if len(formula)>96:
+            return "clarify", "تجاوزت المعادلة الحد المدعوم."
+        fields.append(name)
+    return "calculator", " | ".join([title, *fields, formula])
+
+
 def propose(text, *, details=None):
     if len(text)>400 or not text.isprintable():
         return None

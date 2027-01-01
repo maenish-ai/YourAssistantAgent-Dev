@@ -253,6 +253,36 @@ class ImageDelivery(unittest.TestCase):
         data = store.read(key,video["video_sha256"]+".mp4")
         self.assertEqual(data[4:8],b"ftyp")
 
+    def test_revise_verified_project_on_new_session(self):
+        import importlib.util
+        if not importlib.util.find_spec("wasmtime"):
+            self.skipTest("Install requirements-calculator.txt")
+        source="حاسبة الخصم | السعر | النسبة | x*(1-y/100)"
+        self.assertEqual(self.call("/projects/"+self.job,source.encode())[0],202)
+        self.assertTrue(agent.process())
+        original=self.call("/artifacts/"+self.job+"/project.zip")
+        self.assertEqual(original[0],200)
+        agent.init()
+        key="bcdefabc-1234-1234-1234-123456789abc"
+        def plan(change):
+            return json.loads(self.call("/jobs/"+key,("عدل مشروع ١ "+change).encode(),plan=True)[1])
+        for bad in ("أضف السعر","أضف ../../a","أضف نسبة","احذف الأصل"):
+            self.assertEqual(plan(bad)["action"],"clarify")
+        with patch.object(ArtifactStore,"read",side_effect=ArtifactError("missing")):
+            self.assertEqual(plan("أضف الشحن")["action"],"clarify")
+        self.assertEqual(plan("اطرح نسبة الضريبة")["result"].split(" | ")[-1],"(x*(1-y/100))*(1-z/100)")
+        proposal=plan("أضف الشحن")
+        self.assertEqual(proposal["action"],"calculator")
+        self.assertEqual(proposal["result"],"حاسبة الخصم | السعر | النسبة | الشحن | (x*(1-y/100))+z")
+        self.assertFalse(agent.process())
+        self.assertEqual(self.call("/projects/"+key,proposal["result"].encode())[0],202)
+        self.assertTrue(agent.process())
+        path="/artifacts/"+key+"/project.zip"
+        self.assertEqual(self.call(path,owner=False)[0],401)
+        with zipfile.ZipFile(io.BytesIO(self.call(path)[1])) as archive:
+            self.assertEqual(float(archive.read("tests.csv").splitlines()[1].split(b",")[-1]),93)
+        self.assertEqual(self.call("/artifacts/"+self.job+"/project.zip"),original)
+
     def test_project_delivery(self):
         import importlib.util
         if not importlib.util.find_spec("wasmtime"):
