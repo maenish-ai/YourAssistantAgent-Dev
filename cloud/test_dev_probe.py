@@ -32,3 +32,17 @@ class DevConsent(unittest.TestCase):
         with patch.object(live.image_service, "VERIFIED_PROVIDERS", ()):
             with self.assertRaises(PermissionError):
                 live.check_dev_consent(self.env, self.event)
+
+    def test_campaign_requires_separate_and_exclusive_consent(self):
+        campaign = dict(self.event, inputs={"public_campaign_consent":"true", "public_boat_consent":"false"})
+        live.check_dev_consent(self.env, campaign, "dev-campaign")
+        both = dict(self.event, inputs=dict(campaign["inputs"], public_boat_consent="true"))
+        for env, event, mode in (
+            (self.env, self.event, "dev-campaign"), (self.env, campaign, "dev-boat"),
+            (self.env, both, "dev-campaign"), (self.env, both, "dev-boat"),
+            (self.env, campaign, "campaign"),
+            (dict(self.env, GITHUB_RUN_ATTEMPT="2"), campaign, "dev-campaign"),
+            (dict(self.env, GITHUB_EVENT_NAME="push"), campaign, "dev-campaign"),
+        ):
+            with self.assertRaises(PermissionError):
+                live.check_dev_consent(env, event, mode)

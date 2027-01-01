@@ -4,7 +4,12 @@ on:
     inputs:
       public_boat_consent:
         description: 'أوافق على إرسال وصف القارب العام إلى Pollinations Classic بدون مفتاح. قد تُحفظ الصور علناً.'
-        required: true
+        required: false
+        default: false
+        type: boolean
+      public_campaign_consent:
+        description: 'أوافق على إرسال وصف القارب إلى Pollinations Classic لإعلان رحلات بحرية مرة واحدة. قد يحفظ المزوّد الصور والوصف علناً.'
+        required: false
         default: false
         type: boolean
   push:
@@ -20,7 +25,7 @@ jobs:
     if: >-
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' &&
       github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.actor == github.repository_owner &&
-      github.run_attempt == 1 && inputs.public_boat_consent == true)) &&
+      github.run_attempt == 1 && inputs.public_boat_consent != inputs.public_campaign_consent)) &&
       ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false))
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -50,7 +55,7 @@ jobs:
     if: >-
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' &&
       github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.actor == github.repository_owner &&
-      github.run_attempt == 1 && inputs.public_boat_consent == true)) &&
+      github.run_attempt == 1 && inputs.public_boat_consent != inputs.public_campaign_consent)) &&
       ((github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main') || (github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false))
     runs-on: windows-latest
     timeout-minutes: 6
@@ -100,6 +105,7 @@ jobs:
         env:
           FIXTURE: ${{ needs.windows_source.outputs.fixture }}
           DEV_BOAT: ${{ github.event_name == 'workflow_dispatch' && inputs.public_boat_consent == true }}
+          DEV_CAMPAIGN: ${{ github.event_name == 'workflow_dispatch' && inputs.public_campaign_consent == true }}
           PROBE_AD: ${{ github.repository == 'maenish-ai/YourAssistantAgent' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[live-ad]') }}
           PROBE_IMAGES: ${{ github.repository == 'maenish-ai/YourAssistantAgent' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[live-images]') }}
         working-directory: cloud
@@ -168,12 +174,14 @@ jobs:
           if [[ "$DEV_BOAT" == true ]]; then
             "$RUNNER_TEMP/calc/bin/python" -m pip install --only-binary=:all: -r requirements-images.txt
             "$RUNNER_TEMP/calc/bin/python" ci_live_images.py dev-boat
-          elif [[ "$PROBE_AD" == true ]]; then
+          elif [[ "$DEV_CAMPAIGN" == true || "$PROBE_AD" == true ]]; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
             test -s /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf
             "$RUNNER_TEMP/calc/bin/python" -m pip install --only-binary=:all: -r requirements-images.txt
-            "$RUNNER_TEMP/calc/bin/python" ci_live_images.py campaign
+            mode=campaign
+            if [[ "$DEV_CAMPAIGN" == true ]]; then mode=dev-campaign; fi
+            "$RUNNER_TEMP/calc/bin/python" ci_live_images.py "$mode"
           elif [[ "$PROBE_IMAGES" == true ]]; then
             if "$RUNNER_TEMP/calc/bin/python" -m pip install --only-binary=:all: -r requirements-images.txt &&
                "$RUNNER_TEMP/calc/bin/python" ci_live_images.py android; then

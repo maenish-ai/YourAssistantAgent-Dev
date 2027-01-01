@@ -91,7 +91,13 @@ def verify(root, topic, received, video_digest=None):
 DEV_DESCRIPTION = "Watercolor painting of a red sailing boat on turquoise sea at sunrise with golden clouds"
 
 
-def check_dev_consent(env, event):
+def check_dev_consent(env, event, mode="dev-boat"):
+    flags = {"dev-boat": "public_boat_consent", "dev-campaign": "public_campaign_consent"}
+    inputs = event.get("inputs", {})
+    if mode not in flags or not isinstance(inputs, dict) or any(
+            inputs.get(flag, "false") != ("true" if key == mode else "false")
+            for key, flag in flags.items()):
+        raise PermissionError("Select exactly one authorized probe")
     expected = {
         "GITHUB_ACTIONS": "true",
         "GITHUB_REPOSITORY": "maenish-ai/YourAssistantAgent-Dev",
@@ -102,7 +108,6 @@ def check_dev_consent(env, event):
     }
     if (any(env.get(k) != v for k, v in expected.items())
             or event.get("repository", {}).get("private") is not False
-            or event.get("inputs", {}).get("public_boat_consent") != "true"
             or scene_check.IMAGE_PLANS["قارب شراعي"] != ("boat", DEV_DESCRIPTION)
             or image_service.CLASSIC not in image_service.ProviderRouter(
                 image_service.VERIFIED_PROVIDERS).candidates("image")):
@@ -117,7 +122,7 @@ def probe(root, platform):
         models(root)
     agent.DB = str(root/"jobs.sqlite")
     agent.init()
-    campaign = platform in ("campaign","windows-campaign")
+    campaign = platform in ("campaign","windows-campaign","dev-campaign")
     video_digest = None
     topic = "boat" if not platform.startswith("windows") else "lighthouse"
     with create_once.create("127.0.0.1",8790,None,None) as server:
@@ -142,7 +147,7 @@ def probe(root, platform):
                     server.pairing.split(".")[1],"-e","campaign","yes" if campaign else "no","-e","class","ai.maenish.cloud.RecoveryTest#liveImages",
                     "ai.maenish.cloud.test/androidx.test.runner.AndroidJUnitRunner"],
                     capture_output=True,text=True,timeout=580)
-                if platform != "dev-boat":
+                if not platform.startswith("dev-"):
                     print(runner.stdout[-1200:])
                 log = subprocess.check_output(["adb","logcat","-d","-s","LiveImages:I"],text=True)
                 hashes = [line.split("ZIP_SHA256=")[1].strip() for line in log.splitlines() if "ZIP_SHA256=" in line]
@@ -169,11 +174,11 @@ def probe(root, platform):
 
 
 if __name__=="__main__":
-    if sys.argv[1:] == ["dev-boat"]:
-        check_dev_consent(os.environ, json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
+    if sys.argv[1:] in (["dev-boat"], ["dev-campaign"]):
+        check_dev_consent(os.environ, json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()), sys.argv[1])
         if image_service.review_classic():
             raise SystemExit("Free Classic terms not confirmed")
-    elif os.getenv("GITHUB_ACTIONS")!="true" or sys.argv[1:] not in (["android"],["windows"],["campaign"],["windows-campaign"]):
+    elif os.getenv("GITHUB_REPOSITORY")=="maenish-ai/YourAssistantAgent-Dev" or os.getenv("GITHUB_ACTIONS")!="true" or sys.argv[1:] not in (["android"],["windows"],["campaign"],["windows-campaign"]):
         raise SystemExit("Opt-in CI only")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         probe(Path(folder).resolve(),sys.argv[1])
