@@ -684,6 +684,44 @@ class ImageDelivery(unittest.TestCase):
         self.assertEqual(reply["delivery"]["recovery"],dict(source_job=self.job,reason="timeout"))
         self.assertEqual(self.call("/artifacts/"+key+"/images.zip"),self.call("/artifacts/"+self.job+"/images.zip"))
 
+    def test_combined_recovery_skips_missing_latest_and_protects_downloads(self):
+        visual=self.prepare_beach().splitlines()[0]
+        broken,key="b"*36,"c"*36
+        store=ArtifactStore(agent.DB+".files")
+        with transaction(agent.DB) as db:
+            raw=db.execute("SELECT manifest FROM images WHERE id=?", (self.job,)).fetchone()[0]
+            db.execute("INSERT INTO jobs(id,prompt,result) VALUES(?,?,'old')",(broken,visual))
+            db.execute("INSERT INTO images VALUES(?,'ready',?)",(broken,raw))
+        # Only the first two shots survived in the newer set.
+        for item in json.loads(raw)["artifacts"][:2]:
+            store.save(broken,"image.png",store.read(self.job,item["name"]),"image")
+        spec=agent.planner.propose("اعملي ٣ صور إعلانية وفيديو لرحلة شاطئية | رحلات الموج | أمسية على البحر | احجز مقعدك")[1]
+        self.assertEqual(spec.splitlines()[0],visual)
+        self.assertEqual(self.call("/campaigns/"+key,spec.encode(),consent=True)[0],202)
+        clip=store.save(key,"ad.mp4",b"recovered clip","video")
+        video=dict(provider="FFmpeg",screened=agent.content_filter.POLICY,video_sha256=clip["sha256"],artifacts=[clip])
+        posters=[png(i) for i in (4,5,6)]
+        with patch.object(agent.scene_check,"session"), patch.object(agent.scene_check,"check"), \
+                patch.object(image_service,"fetch",side_effect=TimeoutError) as fetch, \
+                patch.object(agent.posters,"compose",side_effect=posters) as compose, \
+                patch.object(agent.ad_service,"render",return_value=video):
+            self.assertTrue(agent.process())
+            fetch.assert_called_once()
+            self.assertEqual([c.args[0] for c in compose.call_args_list],[png(1),png(2),png(3)])
+        agent.init()
+        reply=json.loads(self.call("/jobs/"+key)[1])
+        self.assertEqual(reply["delivery"]["recovery"],dict(source_job=self.job,reason="timeout"))
+        downloads={}
+        for name,digest in (("ad.mp4",clip["sha256"]),("images.zip",video["source_sha256"])):
+            path="/artifacts/"+key+"/"+name
+            self.assertEqual(self.call(path,owner=False)[0],401)
+            status,data=self.call(path)
+            self.assertEqual(status,200)
+            downloads[name]=data
+            self.assertEqual(hashlib.sha256(data).hexdigest(),digest)
+        with zipfile.ZipFile(io.BytesIO(downloads["images.zip"])) as archive:
+            self.assertEqual([archive.read(n) for n in archive.namelist()],posters)
+
     def test_no_reuse_on_mismatch_unsafe_or_standalone(self):
         spec=self.prepare_beach()
         visual=spec.splitlines()[0]
