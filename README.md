@@ -6,7 +6,7 @@
 
 يمكنك إرسال هذا النص للمساعد الذي يملك صلاحية الوصول للمستودع
 
-> افتح maenish-ai/YourAssistantAgent على أحدث main. اقرأ AGENTS.md وCLOUD_GOAL.md وSESSION_HANDOFF.md. تحقق من آخر دفعة ثم أكمل من أول خطوة غير مثبتة، واختبر وحدّث سجل المتابعة مع كل دفعة.
+> افتح maenish-ai/YourAssistantAgent-Dev على أحدث develop. انشر الدفعات هنا فقط. احتفظ بفرع main في المستودع الأصلي للنشر النهائي بعد اكتمال التطوير والقبول. اقرأ AGENTS.md وCLOUD_GOAL.md وSESSION_HANDOFF.md. تحقق من آخر دفعة ثم أكمل من أول خطوة غير مثبتة، واختبر وحدّث سجل المتابعة مع كل دفعة.
 
 [الجيل السابق ووثائقه](https://github.com/maenish-ai/YourAssistantAgent/tree/archive/pre-cloud-rebuild)
 
