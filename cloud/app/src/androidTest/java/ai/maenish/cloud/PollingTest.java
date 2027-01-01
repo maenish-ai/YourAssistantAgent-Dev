@@ -7,6 +7,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PollingTest {
+    @Test public void restaurantAnswersStayInTheirSlots() {
+        assertEquals("فيديو إعلاني لمطعم | دار الياسمين | مشاوي | احجز الآن",
+            MainActivity.restaurantDraft(new String[]{"دار الياسمين","مشاوي","احجز الآن"}));
+        assertNull(MainActivity.restaurantDraft(new String[]{"مطعم","","احجز"}));
+        assertNull(MainActivity.restaurantDraft(new String[]{"مطعم","عرض | زائد","احجز"}));
+    }
     @Test public void resumeRequiresFailedImageAndValidTicket() throws Exception {
         JSONObject reply=new JSONObject().put("image_state","failed").put("prompt","sea");
         assertFalse(MainActivity.canResume(reply));

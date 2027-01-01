@@ -55,6 +55,21 @@ class CreationSession(unittest.TestCase):
         finally:
             client.close()
 
+    def test_restaurant_draft_round_trip(self):
+        text="اعملي إعلان لمطعمي مدته ٣٠ ثانية، اسمه دار الياسمين، الدعوة احجز الآن"
+        reply=json.loads(self.call("/jobs/"+self.key, text)[1])
+        self.assertEqual(reply["action"],"clarify")
+        fields=reply["restaurant_fields"]
+        self.assertEqual(fields,["دار الياسمين","","احجز الآن"])
+        self.assertIsNone(self.server.job)
+        fields[1]="مشاوي"
+        text="فيديو إعلاني لمطعم | "+" | ".join(fields)
+        plan=json.loads(self.call("/jobs/"+self.key, text)[1])
+        self.assertEqual(plan["action"],"campaign")
+        self.assertNotIn("restaurant_fields",plan)
+        self.assertEqual(plan["result"].splitlines()[1]," | ".join(fields))
+        self.assertIsNone(self.server.job)
+
     def test_plan_consent_and_scope(self):
         path = "/jobs/" + self.key
         self.assertEqual(self.call(path, "صور عن البحر", token="old-token")[0], 401)

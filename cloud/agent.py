@@ -403,10 +403,11 @@ class Handler(BaseHTTPRequestHandler):
                         "SELECT 1 FROM jobs WHERE id=? AND result IS NOT NULL", (parent,)).fetchone()):
                     return self.send_error(409)
                 if not (images or project or parent) and self.headers.get("X-Plan")=="arabic-v1":
-                    proposal = planner.propose(prompt)
+                    details = {}
+                    proposal = planner.propose(prompt, details=details)
                     if proposal and not db.execute("SELECT 1 FROM jobs WHERE id=?", (key,)).fetchone():
                         action,spec = proposal
-                        return self.send_payload(dict(prompt=prompt,result=spec,action=action),200)
+                        return self.send_payload(dict(prompt=prompt,result=spec,action=action,**details),200)
                 if campaign:
                     visual, _, lines = prompt.partition("\n")
                     if not visual.strip() or not visual.isprintable() or len(raw)>1200 or visual in {".",".."}:

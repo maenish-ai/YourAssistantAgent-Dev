@@ -183,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main'
         with:
-          name: Cloud-0.2.0-preview.13-debug
+          name: Cloud-0.2.0-preview.14-debug
           path: |
             cloud/delivery/app-debug.apk
             cloud/delivery/SHA256SUMS

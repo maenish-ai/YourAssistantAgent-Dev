@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
         scroll.addView(panel);
         setContentView(scroll);
         add(new TextView(this), "مساعدي السحابي", 27, 0xff103f43, 0);
-        add(new TextView(this), BuildConfig.VERSION_NAME + "  •  جديد • استئناف الصور الناقصة بموافقتك", 14, 0xff306468, 0);
+        add(new TextView(this), BuildConfig.VERSION_NAME + "  •  جديد • أكمل إعلان مطعمك دون إعادة كتابة الطلب", 14, 0xff306468, 0);
         host = field("عنوان خادمك الخاص  https://");
         host.setTextDirection(View.TEXT_DIRECTION_LTR);
         token = field("مفتاح الاتصال أو رمز الاقتران");
@@ -574,6 +574,62 @@ public class MainActivity extends Activity {
         host.setEnabled(!active);
         token.setEnabled(!active);
     }
+    static String restaurantDraft(String[] values) {
+        if(values==null || values.length!=3) return null;
+        for(String value:values)
+            if(value==null || !value.matches("[ء-غف-ْ٠-٩0-9 ،؟!.]{1,24}") || !value.matches(".*[ء-غف-ي].*")) return null;
+        return "فيديو إعلاني لمطعم | "+String.join(" | ",values);
+    }
+
+    private void editRestaurant(JSONObject job, org.json.JSONArray fields, int generation) throws Exception {
+        if(fields.length()!=3) return;
+        String[] labels={"اسم المطعم","الطبق أو العرض","دعوة للحجز أو الطلب"};
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad=(int)(18*getResources().getDisplayMetrics().density);
+        panel.setPadding(pad,0,pad,0);
+        EditText[] boxes=new EditText[3];
+        int focus=-1;
+        for(int i=0;i<3;i++) {
+            if(!(fields.get(i) instanceof String)) return;
+            TextView label=new TextView(this);
+            label.setText(labels[i]);
+            panel.addView(label);
+            EditText box=boxes[i]=new EditText(this);
+            box.setSingleLine(true);
+            box.setHint("حتى ٢٤ حرفاً بالعربية");
+            box.setText(fields.getString(i));
+            if(focus<0 && box.length()==0) focus=i;
+            panel.addView(box);
+        }
+        if(focus<0) return;
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.addView(panel);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("أكمل إعلان المطعم • ٣٠ ثانية").setView(scroll)
+            .setNegativeButton("إلغاء",null).setPositiveButton("مراجعة الخطة",null).show();
+        confirmation=dialog;
+        boxes[focus].requestFocus();
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(generation!=epoch || !host.getText().toString().trim().equals(job.optString("host"))
+                    || !token.getText().toString().trim().equals(job.optString("token"))) return;
+            String[] values=new String[3];
+            for(int i=0;i<3;i++) values[i]=boxes[i].getText().toString().trim();
+            String draft=restaurantDraft(values);
+            if(draft==null) {
+                android.widget.Toast.makeText(this,"أكمل كل حقل بالعربية حتى ٢٤ حرفاً دون فاصل عمودي",android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                job.put("prompt",draft);
+                store.save(job);
+                prompt.setText(draft);
+                dialog.dismiss();
+                fetch(job,++epoch,0);
+            } catch(Exception e) { status.setText("لم تُحفظ المسودة ولم تُرسل"); }
+        });
+    }
+
     private void review(JSONObject job,JSONObject response,int generation) throws Exception {
         if(!job.has("prompt") || job.has("parent") || job.optBoolean("images") || job.optBoolean("calculator")
                 || !job.getString("prompt").equals(response.getString("prompt"))) throw new IOException();
@@ -585,6 +641,7 @@ public class MainActivity extends Activity {
         if ("clarify".equals(action)) {
             result.setText(spec);
             status.setText("وضّح الطلب");
+            if(response.optJSONArray("restaurant_fields")!=null) editRestaurant(job,response.getJSONArray("restaurant_fields"),generation);
             return;
         }
         boolean calc="calculator".equals(action), campaign="campaign".equals(action);

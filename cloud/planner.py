@@ -65,7 +65,7 @@ RESTAURANT = re.compile(
 )
 
 
-def restaurant_plan(match):
+def restaurant_plan(match, details=None):
     durations = [v for v in (match["before"], match["after"]) if v]
     example = "مثال «فيديو إعلاني لمطعم | دار الياسمين | مشاوي على الفحم | احجز طاولتك»"
     if not durations and "فيديو" not in match["kind"]:
@@ -93,6 +93,8 @@ def restaurant_plan(match):
     fields += [""] * (3-len(fields))
     missing = [q for q, value in zip(("ما اسم المطعم؟", "ما الطبق أو العرض؟", "كيف ندعو الزبون للحجز أو الطلب؟"), fields) if not value]
     if missing:
+        if details is not None:
+            details["restaurant_fields"] = fields
         return "clarify", " ".join(missing) + " " + example
     visual = TEMPLATES["مطعم"][1]
     try:
@@ -102,13 +104,13 @@ def restaurant_plan(match):
     return "campaign", visual + "\n" + " | ".join(lines)
 
 
-def propose(text):
+def propose(text, *, details=None):
     if len(text)>400 or not text.isprintable():
         return None
     request = PREFIX.sub("", " ".join(text.split())).rstrip(".")
     restaurant = RESTAURANT.fullmatch(request)
     if restaurant:
-        return restaurant_plan(restaurant)
+        return restaurant_plan(restaurant, details)
     proposal = invoice.propose(request)
     if proposal:
         return proposal

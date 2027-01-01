@@ -289,6 +289,21 @@ class ImageDelivery(unittest.TestCase):
             self.assertFalse(agent.process())
         self.assertEqual(json.loads(self.call(route)[1])["delivery"]["video_sha256"],"b"*64)
 
+    def test_restaurant_draft_round_trip(self):
+        text="اعملي إعلان لمطعمي مدته ٣٠ ثانية، اسمه دار الياسمين، الدعوة احجز الآن"
+        reply=json.loads(self.call("/jobs/"+self.job, text.encode(), plan=True)[1])
+        self.assertEqual(reply["action"],"clarify")
+        fields=reply["restaurant_fields"]
+        self.assertEqual(fields,["دار الياسمين","","احجز الآن"])
+        self.assertFalse(agent.process())
+        fields[1]="مشاوي"
+        text="فيديو إعلاني لمطعم | "+" | ".join(fields)
+        plan=json.loads(self.call("/jobs/"+self.job, text.encode(), plan=True)[1])
+        self.assertEqual(plan["action"],"campaign")
+        self.assertNotIn("restaurant_fields",plan)
+        self.assertEqual(plan["result"].splitlines()[1]," | ".join(fields))
+        self.assertFalse(agent.process())
+
     def test_restaurant_clarifies_missing_copy_and_duration(self):
         request="اعملي إعلان لمطعمي مدته 30 ثانية"
         action,question=agent.planner.propose(request)

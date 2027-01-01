@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
-[assembly:System.Reflection.AssemblyVersion("0.2.0.13")]
+[assembly:System.Reflection.AssemblyVersion("0.2.0.14")]
 
 class Delivery { public string source_sha256 { get; set; } public string project_sha256 { get; set; } public string video_sha256 { get; set; } public string archive_sha256 { get; set; } }
 class Job {
@@ -20,6 +20,7 @@ class Job {
     public string project_state { get; set; }
     public Delivery delivery;
     public string image_state { get; set; }
+    public string[] restaurant_fields { get; set; }
     public object resume_ticket { get; set; }
     public bool CanResume() {
         return image_state=="failed" && !String.IsNullOrWhiteSpace(prompt)
@@ -117,7 +118,7 @@ class WikiPage {
 }
 class WikiResults { public WikiPage[] items { get; set; } public WikiPage[] pages { get; set; } }
 class Assistant : Form {
-    const string VersionLabel = "0.2.0-preview.13";
+    const string VersionLabel = "0.2.0-preview.14";
     readonly System.Threading.CancellationTokenSource pollCancel = new System.Threading.CancellationTokenSource();
     protected override void OnFormClosing(FormClosingEventArgs e) {
         pollCancel.Cancel();
@@ -387,7 +388,7 @@ class Assistant : Form {
         search.Text="بحث ويكيبيديا";
         search.Click += async delegate { await SearchPublic(false); };
         chat.BackColor=Color.White;
-        chat.Text="جديد • استئناف الصور الناقصة بموافقتك. اكتب اسم المتجر واضغط «فواتير ZIP دون خادم» لإنشاء مشروع محلي.";
+        chat.Text="جديد • أكمل إعلان مطعمك دون إعادة كتابة الطلب. اكتب اسم المتجر واضغط «فواتير ZIP دون خادم» لإنشاء مشروع محلي.";
         prompt.Multiline=true;
         export.Text="حفظ TXT أو CSV";
         export.Click += delegate {
@@ -637,6 +638,41 @@ class Assistant : Form {
         } catch(Exception) { status.Text="تعذّر تنزيل الملف أو التحقق منها أو حفظها"; }
         finally { if(ready==job) download.Enabled=true; }
     }
+    static string RestaurantDraft(string[] values) {
+        if(values==null || values.Length!=3 || values.Any(v=>v==null ||
+            !Regex.IsMatch(v,@"\A[ء-غف-ْ٠-٩0-9 ،؟!.]{1,24}\z") || !Regex.IsMatch(v,"[ء-غف-ي]"))) return null;
+        return "فيديو إعلاني لمطعم | "+String.Join(" | ",values);
+    }
+
+    string EditRestaurant(string[] fields) {
+        if(fields==null || fields.Length!=3 || fields.Any(v=>v==null)) return null;
+        int focus=Array.IndexOf(fields,"");
+        if(focus<0) return null;
+        using(var form=new Form {Text="أكمل إعلان المطعم • ٣٠ ثانية",ClientSize=new Size(410,310),
+            Font=this.Font,StartPosition=FormStartPosition.CenterParent,RightToLeft=RightToLeft.Yes,
+            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}) {
+            var labels=new[]{"اسم المطعم","الطبق أو العرض","دعوة للحجز أو الطلب"};
+            var boxes=new TextBox[3];
+            for(int i=0;i<3;i++) {
+                form.Controls.Add(new Label {Text=labels[i],Left=16,Top=8+i*69,Width=376,Height=28});
+                boxes[i]=new TextBox {Text=fields[i],Left=16,Top=37+i*69,Width=376,TabIndex=i};
+                form.Controls.Add(boxes[i]);
+            }
+            var review=new Button {Text="مراجعة الخطة",Left=222,Top=258,Width=170,Height=42,TabIndex=3};
+            var cancel=new Button {Text="إلغاء",Left=16,Top=258,Width=130,Height=42,DialogResult=DialogResult.Cancel,TabIndex=4};
+            form.Controls.AddRange(new Control[]{review,cancel,new Label {Text="حتى ٢٤ حرفاً عربياً لكل حقل",Left=16,Top=217,Width=376,Height=33}});
+            form.CancelButton=cancel;
+            form.ActiveControl=boxes[focus];
+            string draft=null;
+            review.Click+=delegate {
+                draft=RestaurantDraft(boxes.Select(b=>b.Text.Trim()).ToArray());
+                if(draft==null) MessageBox.Show(form,"أكمل كل حقل بالعربية حتى ٢٤ حرفاً دون فاصل عمودي");
+                else form.DialogResult=DialogResult.OK;
+            };
+            return form.ShowDialog(this)==DialogResult.OK ? draft : null;
+        }
+    }
+
     async Task Run(bool resume, bool latest=false, bool replyToLast=false, bool createImages=false, string source=null, bool project=false) {
         makeAd.Visible=false;
         demo.Visible=true;
@@ -697,7 +733,14 @@ class Assistant : Form {
                             Save(job);
                             bool calcPlan=reply.action=="calculator", campaignPlan=reply.action=="campaign";
                             if(reply.action=="clarify") {
-                                chat.Text=reply.result; prompt.Text=job.prompt; status.Text="وضّح الطلب"; return;
+                                chat.Text=reply.result; prompt.Text=job.prompt; status.Text="وضّح الطلب";
+                                string updated=EditRestaurant(reply.restaurant_fields);
+                                if(updated==null) return;
+                                job.prompt=updated;
+                                Save(job);
+                                prompt.Text=updated;
+                                waitClock.Restart();
+                                continue;
                             }
                             if(!calcPlan && !campaignPlan && reply.action!="images") throw new IOException();
                             var parts=reply.result.Split('\n');
@@ -1026,6 +1069,8 @@ class Assistant : Form {
         return 0;
     }
     static bool VerifyPolling() {
+        if(RestaurantDraft(new[]{"دار الياسمين","مشاوي","احجز الآن"})!="فيديو إعلاني لمطعم | دار الياسمين | مشاوي | احجز الآن"
+            || RestaurantDraft(new[]{"مطعم","","احجز"})!=null || RestaurantDraft(new[]{"مطعم","عرض | زائد","احجز"})!=null) return false;
         var partialJob=new Job { prompt="sea",image_state="failed",resume_ticket=new string('a',32) };
         if(!partialJob.CanResume()) return false;
         partialJob.image_state="waiting";

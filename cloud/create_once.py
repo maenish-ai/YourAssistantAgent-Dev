@@ -86,7 +86,8 @@ class SessionHandler(agent.Handler):
         if kind == "jobs":
             try:
                 text = raw.decode().strip()
-                plan = planner.propose(text)
+                details = {}
+                plan = planner.propose(text, details=details)
             except ValueError:
                 return self.send_error(400)
             action, spec = plan or ("clarify", "اختر ثلاث صور أو إعلان فيديو أو حاسبة.")
@@ -97,7 +98,7 @@ class SessionHandler(agent.Handler):
                     action = "clarify"
                     spec = (f"لن يحين دور الصور قبل انتهاء الجلسة. انتظر {math.ceil(delay)} ثانية على الأقل "
                             "ثم افتح جلسة جديدة. لم نرسل الوصف ويمكنك طلب مشروع محلي الآن.")
-            return self.send_payload(dict(prompt=text, result=spec, action=action), 200)
+            return self.send_payload(dict(prompt=text, result=spec, action=action, **details), 200)
 
         # Authenticate and buffer before taking the admission lock. A duplicate
         # PUT can recover the current job but must never select an older job.
