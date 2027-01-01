@@ -57,10 +57,58 @@ def custom_calculator(name):
     return " | ".join((*labels, expression))
 
 
+RESTAURANT = re.compile(
+    r"(?P<kind>فيديو [إا]علاني|[إا]علان(?: فيديو)?)(?: عربي)?"
+    r"(?: (?:مدته )?(?P<before>[0-9٠-٩]+) ثانية)?"
+    r" (?:عن |لـ? ?)(?:ال)?مطعم(?:ي)?(?= |[|،,]|$)"
+    r"(?: (?:مدته )?(?P<after>[0-9٠-٩]+) ثانية)?(?P<copy>.*)"
+)
+
+
+def restaurant_plan(match):
+    durations = [v for v in (match["before"], match["after"]) if v]
+    example = "مثال «فيديو إعلاني لمطعم | دار الياسمين | مشاوي على الفحم | احجز طاولتك»"
+    if not durations and "فيديو" not in match["kind"]:
+        return "clarify", "هل تريد فيديو ٣٠ ثانية أم ثلاث صور إعلانية؟ " + example
+    if durations not in ([], ["30"], ["٣٠"]) or "ثانية" in match["copy"]:
+        return "clarify", "مدة الفيديو المتاحة ٣٠ ثانية فقط. هل تناسبك؟ " + example
+    text = match["copy"].strip()
+    if text.startswith("|"):
+        fields = [field.strip() for field in text[1:].split("|")]
+    else:
+        fields = re.split(r" *[،,] *", text.lstrip("،, "))
+        labels = {"اسمه": 0, "اسم المطعم": 0, "العرض": 1, "الدعوة": 2}
+        ordered = ["", "", ""]
+        used = set()
+        for index, field in enumerate(fields):
+            label = re.match(r"^(اسمه|اسم المطعم|العرض|الدعوة)(?: *: *| +|$)", field)
+            slot = labels[label[1]] if label else index
+            if slot in used or slot >= len(ordered):
+                return "clarify", "اكتب كل عبارة مرة واحدة. " + example
+            used.add(slot)
+            ordered[slot] = field[label.end():] if label else field
+        fields = ordered
+    if len(fields) > 3:
+        return "clarify", "اكتب ثلاث عبارات فقط. " + example
+    fields += [""] * (3-len(fields))
+    missing = [q for q, value in zip(("ما اسم المطعم؟", "ما الطبق أو العرض؟", "كيف ندعو الزبون للحجز أو الطلب؟"), fields) if not value]
+    if missing:
+        return "clarify", " ".join(missing) + " " + example
+    visual = TEMPLATES["مطعم"][1]
+    try:
+        lines = campaign_lines(visual, " | ".join(fields))
+    except ValueError:
+        return "clarify", "اكتب ثلاث عبارات عربية حتى ٢٤ حرفاً لكل منها. " + example
+    return "campaign", visual + "\n" + " | ".join(lines)
+
+
 def propose(text):
     if len(text)>400 or not text.isprintable():
         return None
     request = PREFIX.sub("", " ".join(text.split())).rstrip(".")
+    restaurant = RESTAURANT.fullmatch(request)
+    if restaurant:
+        return restaurant_plan(restaurant)
     proposal = invoice.propose(request)
     if proposal:
         return proposal

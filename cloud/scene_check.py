@@ -8,6 +8,7 @@ from pathlib import Path
 MODEL_SHA256 = "0898a3facfdb27f0a041e57649b4989cfd094e4a0040d6ae75ed69917dfc7328"
 SUNSET = ("beach", "Ocean waves breaking on a sandy beach at sunset, no people, no text")
 TEMPLATES = {
+    "مطعم": ("food", "A plate of freshly prepared food on a wooden restaurant table in warm natural light, no people, no text, no logos"),
     "رحلة شاطئية": SUNSET,
     "رحلات بحرية": ("boat", "Watercolor painting of a red sailing boat on turquoise sea at sunrise with golden clouds"),
     "رحلة إلى المنارة": ("lighthouse", "Watercolor painting of a white lighthouse with a red roof on a rocky island at sunset, turquoise sea"),
@@ -30,7 +31,7 @@ TOKENS = {
     "abstract art": [49406, 10197, 794, 49407],
     "a beach with waves": [49406, 320, 2117, 593, 7882, 49407],
 }
-TARGETS = {"boat": "a sailing boat on the sea", "lighthouse": "a lighthouse on the coast",
+TARGETS = {"food": "a plate of food", "boat": "a sailing boat on the sea", "lighthouse": "a lighthouse on the coast",
            "coffee": "a cup of coffee", "beach": "a beach with waves"}
 
 

@@ -289,6 +289,50 @@ class ImageDelivery(unittest.TestCase):
             self.assertFalse(agent.process())
         self.assertEqual(json.loads(self.call(route)[1])["delivery"]["video_sha256"],"b"*64)
 
+    def test_restaurant_clarifies_missing_copy_and_duration(self):
+        request="اعملي إعلان لمطعمي مدته 30 ثانية"
+        action,question=agent.planner.propose(request)
+        self.assertEqual(action,"clarify")
+        self.assertIn("ما اسم المطعم",question)
+        self.assertIn("كيف ندعو",question)
+        action,question=agent.planner.propose(request+"، اسمه دار الياسمين، الدعوة احجز الآن")
+        self.assertEqual(action,"clarify")
+        self.assertIn("ما الطبق",question)
+        self.assertNotIn("ما اسم المطعم",question)
+        for text in ("اعلان لمطعمي","فيديو إعلاني لمطعم مدته ٦٠ ثانية",
+                     "فيديو إعلاني لمطعم | اسم | عرض | اطلب | زائد",
+                     "فيديو إعلاني لمطعم | اسم | عرض | https://example.org"):
+            self.assertEqual(agent.planner.propose(text)[0],"clarify",text)
+
+    def test_restaurant_http_review_keeps_business_copy_off_provider(self):
+        request="اعملي إعلان لمطعمي مدته ٣٠ ثانية، اسمه دار الياسمين، الدعوة احجز الآن، العرض مشاوي على الفحم"
+        copy="دار الياسمين | مشاوي على الفحم | احجز الآن"
+        topic,visual=agent.scene_check.TEMPLATES["مطعم"]
+        self.assertEqual(agent.scene_check.subject(visual),"food")
+        scores=[0.0]*len(agent.scene_check.TOKENS)
+        scores[list(agent.scene_check.TOKENS).index("a plate of food")]=29
+        self.assertTrue(agent.scene_check.matches(topic,scores))
+        self.assertFalse(agent.scene_check.matches("coffee",scores))
+        with patch.object(image_service,"fetch",return_value=b"test") as fetch, \
+                patch.object(image_service,"decode",side_effect=[png(1),png(2),png(3)]), \
+                patch.object(agent.scene_check,"session"),patch.object(agent.scene_check,"check"), \
+                patch.object(image_service.time,"time",return_value=1000) as clock, \
+                patch.object(agent.ad_service,"render",return_value=dict(video_sha256="b"*64)) as render:
+            plan=json.loads(self.call("/jobs/"+self.job,request.encode(),plan=True)[1])
+            self.assertEqual(plan["action"],"campaign")
+            self.assertEqual(plan["result"],visual+"\n"+copy)
+            self.assertEqual(agent.planner.propose("فيديو إعلاني لمطعم | "+copy)[1],plan["result"])
+            route="/campaigns/"+self.job
+            payload=plan["result"].encode()
+            self.assertEqual(self.call(route,payload)[0],403)
+            self.assertFalse(agent.process())
+            fetch.assert_not_called()
+            self.assertEqual(self.call(route,payload,consent=True)[0],202)
+            for clock.return_value in (1000,1046,1092):
+                self.assertTrue(agent.process())
+            self.assertEqual([c.args[0] for c in fetch.call_args_list],[visual]*3)
+            self.assertEqual(render.call_args.args[-1],copy)
+
     def test_campaign_brand_stays_local(self):
         copy = "رحلات الساحل | غروب على البحر | احجز اليوم"
         request = "اعملي فيديو إعلاني عربي ٣٠ ثانية لرحلة إلى المنارة | "
