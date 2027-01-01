@@ -22,16 +22,17 @@ class Provider:
 
     def eligible(self, capability: str) -> bool:
         return (
-            self.enabled
+            self.enabled is True
             and self.capability == capability
-            and self.free
-            and self.automation_permitted
-            and not self.requires_payment
-            and (self.remaining_quota is None or self.remaining_quota > 0)
-            and bool(self.name.strip())
-            and bool(self.verified_at.strip())
-            and self.documentation_url.startswith("https://")
-            and self.terms_url.startswith("https://")
+            and self.free is True
+            and self.automation_permitted is True
+            and self.requires_payment is False
+            and (self.remaining_quota is None
+                 or (type(self.remaining_quota) is int and self.remaining_quota > 0))
+            and isinstance(self.name, str) and bool(self.name.strip())
+            and isinstance(self.verified_at, str) and bool(self.verified_at.strip())
+            and isinstance(self.documentation_url, str) and self.documentation_url.startswith("https://")
+            and isinstance(self.terms_url, str) and self.terms_url.startswith("https://")
         )
 
 

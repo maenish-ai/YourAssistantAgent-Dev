@@ -14,6 +14,32 @@ def provider(name="first", **changes):
 
 
 class ProviderRouterTests(unittest.TestCase):
+    def test_bad_metadata_skips_operation_and_preserves_fallback(self):
+        cases = [("remaining_quota", v) for v in
+                 ("3", True, False, 1.5, float("inf"), -1, 0, [], {})]
+        for flag in ("enabled", "automation_permitted", "free", "requires_payment"):
+            cases.extend((flag, v) for v in ("false", "true", 1, 0, None))
+        cases.extend((key, None) for key in ("verified_at", "documentation_url", "terms_url"))
+        fallback = provider("fallback", remaining_quota=None)
+        for key, value in cases:
+            with self.subTest(key=key, value=value):
+                calls = []
+                router = ProviderRouter([provider(**{key: value}), fallback])
+
+                def invoke(candidate):
+                    calls.append(candidate)
+                    return b"image"
+
+                self.assertEqual(router.execute("image", invoke), (fallback, b"image"))
+                self.assertEqual(calls, [fallback])
+
+    def test_malformed_only_never_invokes_operation(self):
+        from unittest.mock import Mock
+        invoke = Mock()
+        with self.assertRaises(NoFreeProviderAvailable):
+            ProviderRouter([provider(free="false"), provider(remaining_quota=True)]).execute("image", invoke)
+        invoke.assert_not_called()
+
     def test_empty_registry_fails_closed(self):
         with self.assertRaises(NoFreeProviderAvailable):
             ProviderRouter([]).execute("image", lambda p: b"fake")
