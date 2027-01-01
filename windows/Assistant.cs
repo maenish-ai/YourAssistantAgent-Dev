@@ -20,11 +20,80 @@ class Job {
     public string project_state { get; set; }
     public Delivery delivery;
     public string image_state { get; set; }
+    public object poll_after_seconds { get; set; }
+    public object image_progress { get; set; }
     public string progress_text { get; set; }
     public string host, token, id, prompt, result, parent;
     public Job[] history;
     public string Display() {
         return "أنت • " + prompt + "\nالمساعد • " + (result ?? progress_text ?? "قيد التنفيذ…");
+    }
+}
+
+static class Polling {
+    public const int DefaultDelayMs = 2000;
+    public const int MinDelaySeconds = 2;
+    public const int MaxDelaySeconds = 15;
+    public const int ImageMaxPolls = 400;
+    public const int DefaultMaxPolls = 100;
+    public const long ImageMaxWaitMs = (long)ImageMaxPolls * DefaultDelayMs;
+    public const long DefaultMaxWaitMs = (long)DefaultMaxPolls * DefaultDelayMs;
+
+    public static bool IsImageJob(Job response) {
+        return response != null && response.image_state != null;
+    }
+
+    public static int DelayMillis(Job response) {
+        if(response == null) return DefaultDelayMs;
+        object retryAfter = null;
+        var progress = response.image_progress as System.Collections.Generic.IDictionary<string, object>;
+        if(progress != null && progress.ContainsKey("retry_after")) retryAfter = progress["retry_after"];
+        return DelayMillis(response.image_state, response.poll_after_seconds, retryAfter);
+    }
+
+    public static int DelayMillis(string imageState, object pollAfterSeconds, object retryAfter) {
+        if(imageState == null || imageState == "running") return DefaultDelayMs;
+        int parsed = ParsePositiveSeconds(pollAfterSeconds);
+        if(parsed > 0) return parsed * 1000;
+        if(imageState == "queued" || imageState == "waiting") {
+            int fallback = ParsePositiveSeconds(retryAfter);
+            if(fallback > 0) return fallback * 1000;
+        }
+        return DefaultDelayMs;
+    }
+
+    public static int ParsePositiveSeconds(object raw) {
+        if(raw == null || raw is bool) return 0;
+        if(raw is byte || raw is sbyte || raw is short || raw is ushort || raw is int || raw is uint || raw is long) {
+            long value = Convert.ToInt64(raw);
+            if(value <= 0) return 0;
+            if(value >= MaxDelaySeconds) return MaxDelaySeconds;
+            return value < MinDelaySeconds ? MinDelaySeconds : (int)value;
+        }
+        if(raw is ulong) {
+            ulong value = (ulong)raw;
+            if(value == 0UL) return 0;
+            if(value >= (ulong)MaxDelaySeconds) return MaxDelaySeconds;
+            return value < (ulong)MinDelaySeconds ? MinDelaySeconds : (int)value;
+        }
+        if(raw is decimal) {
+            // JavaScriptSerializer deserializes integer JSON literals larger than Int64.MaxValue as decimal.
+            decimal value = (decimal)raw;
+            if(value > (decimal)long.MaxValue && value == Math.Truncate(value)) return MaxDelaySeconds;
+            return 0;
+        }
+        return 0;
+    }
+
+    public static int NextDelayMillis(bool imageJob, int count, long elapsedMs, int desiredDelayMs) {
+        int maxPolls = imageJob ? ImageMaxPolls : DefaultMaxPolls;
+        long maxWaitMs = imageJob ? ImageMaxWaitMs : DefaultMaxWaitMs;
+        if(count >= maxPolls) return -1;
+        long elapsed = elapsedMs < 0 ? 0 : elapsedMs;
+        long remaining = maxWaitMs - elapsed;
+        if(remaining <= 0) return -1;
+        int bounded = desiredDelayMs < DefaultDelayMs ? DefaultDelayMs : Math.Min(desiredDelayMs, MaxDelaySeconds * 1000);
+        return (int)Math.Min((long)bounded, remaining);
     }
 }
 
@@ -44,6 +113,15 @@ class WikiPage {
 class WikiResults { public WikiPage[] items { get; set; } public WikiPage[] pages { get; set; } }
 class Assistant : Form {
     const string VersionLabel = "0.2.0-preview.12";
+    readonly System.Threading.CancellationTokenSource pollCancel = new System.Threading.CancellationTokenSource();
+    protected override void OnFormClosing(FormClosingEventArgs e) {
+        pollCancel.Cancel();
+        base.OnFormClosing(e);
+    }
+    protected override void Dispose(bool disposing) {
+        if(disposing) pollCancel.Dispose();
+        base.Dispose(disposing);
+    }
     readonly TextBox host = new TextBox(), token = new TextBox(), prompt = new TextBox();
     readonly RichTextBox chat = new RichTextBox();
     readonly ComboBox choices = new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList, Enabled=false};
@@ -583,8 +661,10 @@ class Assistant : Form {
                 else { Save(job); prompt.Clear(); }
             }
             status.Text="جارٍ الاتصال…";
+            var waitClock=System.Diagnostics.Stopwatch.StartNew();
             using(var client=PrivateClient(job.token,131072))
-            for(int i=0;i<(job.images?400:100) && !IsDisposed;i++) {
+            for(int i=0;!IsDisposed;i++) {
+                int delayMs=Polling.DefaultDelayMs;
                 var path=job.prompt!=null && job.parent!=null ? "/follow/"+job.id+"/"+job.parent : "/jobs/"+job.id;
                 if(job.calculator && job.prompt!=null) path="/projects/"+job.id;
                 else if(job.ad && job.prompt!=null) path="/ads/"+job.id+"/"+job.parent;
@@ -634,6 +714,7 @@ class Assistant : Form {
                             job.campaign=campaignPlan;
                             job.prompt=reply.result;
                             Save(job);
+                            waitClock.Restart();
                             continue;
                         }
                         if(reply.image_state!=null && !job.ad) job.images=true;
@@ -668,14 +749,18 @@ class Assistant : Form {
                             SelectAttachment();
                             return;
                         }
+                        bool imageWait=job.images || Polling.IsImageJob(reply);
+                        delayMs=Polling.NextDelayMillis(imageWait,i,waitClock.ElapsedMilliseconds,Polling.DelayMillis(reply));
+                        if(delayMs<=0) break;
                         status.Text=reply.progress_text??"استلم الخادم طلبك…";
                     }
                 }
-                await Task.Delay(2000);
+                try { await Task.Delay(delayMs,pollCancel.Token); }
+                catch(TaskCanceledException) { return; }
             }
-            status.Text="استعد المهمة لاحقاً";
-        } catch(Exception) { status.Text="تعذّر الاتصال أو فتح التخزين الآمن. جرّب الاستعادة"; }
-        finally { projects.Enabled=search.Enabled=sync.Enabled=send.Enabled=restore.Enabled=calculate.Enabled=makeAd.Enabled=images.Enabled=demo.Enabled=host.Enabled=token.Enabled=true; }
+            if(!IsDisposed) status.Text="استعد المهمة لاحقاً";
+        } catch(Exception) { if(!IsDisposed) status.Text="تعذّر الاتصال أو فتح التخزين الآمن. جرّب الاستعادة"; }
+        finally { if(!IsDisposed) projects.Enabled=search.Enabled=sync.Enabled=send.Enabled=restore.Enabled=calculate.Enabled=makeAd.Enabled=images.Enabled=demo.Enabled=host.Enabled=token.Enabled=true; }
     }
     [STAThread] static int Main(string[] args) {
         System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
@@ -838,6 +923,7 @@ class Assistant : Form {
             }
 #endif
             if(args.Contains("--smoke")) {
+                if(!VerifyPolling()) return 34;
                 using(var sample=new MemoryStream(InvoiceZip("متجر الورد")))
                 using(var zip=new ZipArchive(sample,ZipArchiveMode.Read))
                 using(var reader=new StreamReader(zip.GetEntry("index.html").Open(),Encoding.UTF8)) {
@@ -872,5 +958,74 @@ class Assistant : Form {
             Application.Run(app);
         }
         return 0;
+    }
+    static bool VerifyPolling() {
+        var parser = new JavaScriptSerializer();
+        foreach(string state in new[]{"queued","waiting"}) {
+            var preferred = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\""+state+"\",\"poll_after_seconds\":7,\"image_progress\":{\"retry_after\":46}}");
+            if(Polling.DelayMillis(preferred) != 7000) return false;
+            var fallback = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\""+state+"\",\"image_progress\":{\"retry_after\":12}}");
+            if(Polling.DelayMillis(fallback) != 12000) return false;
+            var capped = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\""+state+"\",\"image_progress\":{\"retry_after\":3600}}");
+            if(Polling.DelayMillis(capped) != 15000) return false;
+        }
+        foreach(string state in new[]{"packaging","offline","running"}) {
+            var nonRetry = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\""+state+"\",\"image_progress\":{\"retry_after\":46}}");
+            if(Polling.DelayMillis(nonRetry) != 2000) return false;
+        }
+        var running = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\"running\",\"poll_after_seconds\":15,\"image_progress\":{\"retry_after\":46}}");
+        if(!Polling.IsImageJob(running) || Polling.DelayMillis(running) != 2000) return false;
+        var text = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"poll_after_seconds\":15,\"progress_text\":\"الانتظار 90 ثانية على الأقل\"}");
+        if(Polling.IsImageJob(text) || Polling.DelayMillis(text) != 2000) return false;
+        var translated = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\"waiting\",\"progress_text\":\"مهلة حدّ الطلبات • الانتظار 90 ثانية على الأقل\"}");
+        if(Polling.DelayMillis(translated) != 2000) return false;
+        if(Polling.DelayMillis(null) != 2000) return false;
+        if(Polling.DelayMillis("waiting", 0, 0) != 2000) return false;
+        if(Polling.DelayMillis("waiting", -5, -10) != 2000) return false;
+        if(Polling.DelayMillis("waiting", 1, 1) != 2000) return false;
+        if(Polling.DelayMillis("waiting", 2, 2) != 2000) return false;
+        if(Polling.DelayMillis("waiting", 3, null) != 3000) return false;
+        if(Polling.DelayMillis("waiting", 15, null) != 15000) return false;
+        if(Polling.DelayMillis("waiting", 16, null) != 15000) return false;
+        if(Polling.DelayMillis("waiting", int.MaxValue, null) != 15000) return false;
+        if(Polling.DelayMillis("waiting", long.MaxValue, null) != 15000) return false;
+        if(Polling.DelayMillis("waiting", long.MinValue, null) != 2000) return false;
+        if(Polling.DelayMillis("waiting", ulong.MaxValue, null) != 15000) return false;
+        if(Polling.DelayMillis("waiting", 12.5m, null) != 2000) return false;
+        if(Polling.DelayMillis("waiting", 15.0m, null) != 2000) return false;
+        object[] malformed = new object[]{null, "", "10", "abc", true, false, 12.5, 15.0, new object[0], new System.Collections.Generic.Dictionary<string,object>()};
+        foreach(object bad in malformed) {
+            if(Polling.DelayMillis("waiting", bad, bad) != 2000) return false;
+            if(Polling.DelayMillis("waiting", bad, 9) != 9000) return false;
+        }
+        var badProgress = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\"waiting\",\"image_progress\":\"not-an-object\"}");
+        if(Polling.DelayMillis(badProgress) != 2000) return false;
+        var badPollJson = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\"waiting\",\"poll_after_seconds\":\"10\",\"image_progress\":{\"retry_after\":9}}");
+        if(Polling.DelayMillis(badPollJson) != 9000) return false;
+        var hugeDec = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\"waiting\",\"poll_after_seconds\":999999999999999999999999}");
+        if(Polling.DelayMillis(hugeDec) != 15000) return false;
+        var hugeDouble = parser.Deserialize<Job>("{\"prompt\":\"p\",\"result\":null,\"image_state\":\"waiting\",\"poll_after_seconds\":99999999999999999999999999999999999999}");
+        int hugeDoubleDelay = Polling.DelayMillis(hugeDouble);
+        if(hugeDoubleDelay != 2000 && hugeDoubleDelay != 15000) return false;
+        long elapsed = 0;
+        int count = 0;
+        while(true) {
+            int delay = Polling.NextDelayMillis(true, count, elapsed, 15000);
+            if(delay < 0) break;
+            if(delay < 1 || delay > 15000) return false;
+            elapsed += delay;
+            count++;
+            if(elapsed > Polling.ImageMaxWaitMs || count > Polling.ImageMaxPolls) return false;
+        }
+        if(elapsed != Polling.ImageMaxWaitMs || count != 54) return false;
+        if(Polling.NextDelayMillis(true, 10, 795000, 15000) != 5000) return false;
+        if(Polling.NextDelayMillis(true, 10, 800000, 15000) != -1) return false;
+        if(Polling.NextDelayMillis(true, 400, 1000, 15000) != -1) return false;
+        if(Polling.NextDelayMillis(false, 99, 198000, 2000) != 2000) return false;
+        if(Polling.NextDelayMillis(false, 100, 1000, 2000) != -1) return false;
+        if(Polling.NextDelayMillis(false, 5, 200000, 2000) != -1) return false;
+        if(Polling.NextDelayMillis(true, 0, -500, 500) != 2000) return false;
+        if(Polling.NextDelayMillis(true, 0, 0, 99999) != 15000) return false;
+        return true;
     }
 }
