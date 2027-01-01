@@ -169,9 +169,9 @@ public class MainActivity extends Activity {
         add(new Button(this),"ملفاتي ومهاراتي",15,0xff174943,0xffd3eae6).setOnClickListener(v->{
             if(!sync.isEnabled()) return;
             confirmation=new android.app.AlertDialog.Builder(this).setTitle("مكتبة المحرّك")
-                .setItems(new String[]{"ملفاتي","مهاراتي"},(dialog,position)->{
+                .setItems(new String[]{"ملفاتي","مهاراتي","حالة الأدوات"},(dialog,position)->{
                     if(!sync.isEnabled()) return;
-                    submit(false,false,false,null,false,position==0?"ملفاتي":"مهاراتي");
+                    submit(false,false,false,null,false,position==0?"ملفاتي":position==1?"مهاراتي":"حالة الأدوات");
                 }).show();
         });
         add(new Button(this),"قراءة الرد أو إيقاف الصوت",15,0xff174943,0xffd3eae6)

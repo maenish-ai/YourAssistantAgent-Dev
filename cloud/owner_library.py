@@ -1,5 +1,12 @@
 """Owner-only shortcuts to verified deliveries. Never called by public search or models."""
 import hashlib
+import importlib.util
+import math
+import os
+from pathlib import Path
+import shutil
+import time
+import ad_service
 import json
 import re
 import secrets
@@ -59,11 +66,46 @@ def checked_plan(database, row):
     return action, spec, info["provider"], proof
 
 
+def tool_status(db):
+    """Describe prerequisites without spending a provider request or loading large models."""
+    provider = image_service.CLASSIC
+    allowed = provider in image_service.ProviderRouter(image_service.VERIFIED_PROVIDERS).candidates("image")
+    delay = max(0, math.ceil(image_service.blocked_until(db)-time.time()))
+    review = image_service._review
+    if not allowed:
+        state = "المزوّد معطّل."
+    elif not review or review[0] <= time.monotonic():
+        state = "يلزم فحص الشروط قبل التوليد."
+    elif review[1]:
+        state = image_service.failure_message(review[1])
+    else:
+        state = "طابقت الوثائق الفحص الأخير. نجاح التوليد غير مضمون."
+    lines = [provider.name+" • "+state,
+             (f"انتظر {delay} ثانية على الأقل حسب سجل المحرّك." if delay else
+              "لا انتظار مسجلاً. لا يعلن المزوّد عدد الطلبات المتبقية."),
+             "قد تكون الصور عامة. لا تُرسل أوصافاً خاصة."]
+    required = {
+        "قراءة الصور": bool(shutil.which("java") and importlib.util.find_spec("PIL")),
+        "نموذج المحتوى": Path(os.getenv("CONTENT_MODEL","")).is_file(),
+        "نموذج المشهد": Path(os.getenv("SCENE_MODEL","")).is_file(),
+        "الفيديو العربي": bool(shutil.which("ffmpeg") and shutil.which("ffprobe") and ad_service.FONT.is_file()),
+        "عزل الحاسبات": importlib.util.find_spec("wasmtime") is not None,
+    }
+    lines.append("فحص محلي أولي للملفات والأدوات")
+    lines.extend(name+" • "+("موجود" if present else "غير مكتمل") for name,present in required.items())
+    if delay or not allowed:
+        lines.append("افتح «ملفاتي» لاسترجاع نتائج سابقة دون توليد جديد.")
+    lines.append(provider.documentation_url)
+    return "\n".join(lines)
+
+
 def command(db, database, text):
     """Return a plan response without inserting a conversation turn or scheduling work."""
     def note(message):
         return dict(action="clarify",result=message,local_note=True)
 
+    if text=="حالة الأدوات":
+        return note(tool_status(db))
     if text=="مهاراتي":
         rows=db.execute("SELECT name,provider,checked FROM owner_skills ORDER BY name")
         return note("\n".join(f"{name} • {source} • {date} UTC" for name,source,date in rows) or HELP)

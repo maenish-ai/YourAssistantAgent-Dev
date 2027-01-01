@@ -399,6 +399,7 @@ class Assistant : Form {
         var menu=new ContextMenuStrip();
         menu.Items.Add("ملفاتي",null,async delegate { if(sync.Enabled) await Run(false,library:"ملفاتي"); });
         menu.Items.Add("مهاراتي",null,async delegate { if(sync.Enabled) await Run(false,library:"مهاراتي"); });
+        menu.Items.Add("حالة الأدوات",null,async delegate { if(sync.Enabled) await Run(false,library:"حالة الأدوات"); });
         menu.Items.Add("قراءة الرد أو إيقاف الصوت",null,delegate { ReadReply(); });
         tools.Click+=delegate { menu.Show(tools,0,tools.Height); };
         tools.Disposed+=delegate { menu.Dispose(); };

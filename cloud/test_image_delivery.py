@@ -54,6 +54,20 @@ class ImageDelivery(unittest.TestCase):
         conn.close()
         return response.status, data
 
+    def test_owner_tool_status_never_spends_a_slot(self):
+        with transaction(agent.DB) as db:
+            db.execute("INSERT INTO image_limits VALUES(?,?)",(image_service.CLASSIC.name,1123))
+        with patch.object(image_service.time,"time",return_value=1000), \
+                patch.object(image_service,"fetch") as fetch:
+            response=json.loads(self.call("/jobs/"+self.job,"حالة الأدوات".encode(),plan=True)[1])
+            self.assertTrue(response["local_note"])
+            self.assertIn("123 ثانية",response["result"])
+            self.assertIn("ملفاتي",response["result"])
+            self.assertNotIn(agent.DB,response["result"])
+            self.assertFalse(agent.process())
+            fetch.assert_not_called()
+            self.review.assert_not_called()
+
     def test_owner_skills_survive_restart_and_require_review(self):
         self.prepare_beach()
         path="/jobs/"+"f"*36
