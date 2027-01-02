@@ -1,0 +1,10 @@
+{$AGENT_DOMAIN} {
+    @agent path /jobs/* /follow/* /projects/* /images/* /campaigns/* /artifacts/* /ads/*
+    handle @agent {
+        request_body {
+            max_size 32KB
+        }
+        reverse_proxy 127.0.0.1:8787
+    }
+    respond 404
+}

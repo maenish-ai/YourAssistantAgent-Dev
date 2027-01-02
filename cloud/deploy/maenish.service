@@ -1,0 +1,32 @@
+[Unit]
+Description=Maenish private agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=maenish
+StateDirectoryMode=0700
+WorkingDirectory=/opt/maenish/cloud
+EnvironmentFile=-/etc/maenish/models.env
+ExecStart=/usr/bin/env /opt/maenish/venv/bin/python -B /opt/maenish/cloud/linux_host.py
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=240
+KillMode=mixed
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LimitCORE=0
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
