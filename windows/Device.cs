@@ -36,7 +36,7 @@ class Device : Form {
         grid.Controls.Add(prompt,0,1);grid.Controls.Add(ActionButton("نفّذ على الجهاز",Execute),0,2);grid.Controls.Add(output,0,3);
         AddPair(grid,4,ActionButton("ملاحظاتي",ShowNotes),ActionButton("حفظ النتيجة TXT",delegate{Save("assistant.txt",Encoding.UTF8.GetBytes(output.Text));}));
         AddPair(grid,5,ActionButton("تصميم إعلان PNG",delegate{Poster(prompt.Text.Trim());}),ActionButton("مشروع فواتير ZIP",delegate{Invoice(prompt.Text.Trim());}));
-        AddPair(grid,6,ActionButton("أمثلة",delegate{output.Text=Help;}),ActionButton("مسح الملاحظات",delegate{
+        AddPair(grid,6,ActionButton("استيراد ملاحظات TXT",ImportNotes),ActionButton("مسح الملاحظات",delegate{
             if(MessageBox.Show("حذف الملاحظات المحفوظة على الجهاز؟",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
                 File.Delete(notes);output.Text="تم المسح";prompt.Clear();
             }
@@ -51,6 +51,54 @@ class Device : Form {
         return File.Exists(notes)?Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(notes),null,DataProtectionScope.CurrentUser)):"";
     }
     void ShowNotes(){string s=ReadNotes();output.Text=s==""?"لا توجد ملاحظات":s;}
+    void WriteNotes(string all){
+            Directory.CreateDirectory(Path.GetDirectoryName(notes));
+            string temp=notes+Guid.NewGuid().ToString("N");
+            try{
+                File.WriteAllBytes(temp,ProtectedData.Protect(Encoding.UTF8.GetBytes(all),null,DataProtectionScope.CurrentUser));
+                if(File.Exists(notes))File.Replace(temp,notes,null);else File.Move(temp,notes);
+            }finally{File.Delete(temp);}
+    }
+    static string DecodeNotes(Stream stream){
+        byte[] bytes=new byte[240001];
+        int length=0;
+        while(length<bytes.Length){
+            int n=stream.Read(bytes,length,bytes.Length-length);
+            if(n==0)break;
+            length+=n;
+        }
+        if(length==bytes.Length)throw new InvalidDataException();
+        string text=new UTF8Encoding(false,true).GetString(bytes,0,length);
+        if(text.StartsWith("\uFEFF",StringComparison.Ordinal))text=text.Substring(1);
+        text=text.Replace("\r\n","\n").Replace('\r','\n');
+        if(text.Any(c=>Char.IsControl(c)&&c!='\t'&&c!='\n'))throw new InvalidDataException();
+        text=text.Trim();
+        if(text.Length==0||text.Length>60000)throw new InvalidDataException();
+        return text.Replace("\n",Environment.NewLine);
+    }
+    void ImportNotes(){
+        using(var picker=new OpenFileDialog {Filter="Text (*.txt)|*.txt",CheckFileExists=true}){
+            if(picker.ShowDialog(this)!=DialogResult.OK)return;
+            string incoming;
+            try{using(var input=picker.OpenFile())incoming=DecodeNotes(input);}
+            catch(Exception){output.Text="اختر ملف TXT بترميز UTF-8 حتى ٢٤٠ كيلوبايت.";return;}
+            string old=ReadNotes(),combined=incoming+Environment.NewLine+old;
+            if(old.Trim()==incoming||old.StartsWith(incoming+Environment.NewLine,StringComparison.Ordinal)){
+                output.Text="النص موجود بالفعل في بداية الملاحظات";return;
+            }
+            if(combined.Length>60000){output.Text="مساحة الملاحظات لا تكفي، لم يتغير المحتوى.";return;}
+            using(var preview=new Form {Text="معاينة الملاحظات قبل إضافتها",RightToLeft=RightToLeft.Yes,Size=new Size(490,420),StartPosition=FormStartPosition.CenterParent}){
+                var add=new Button {Text="إضافة إلى ملاحظاتي",DialogResult=DialogResult.OK,Dock=DockStyle.Bottom,Height=44};
+                var cancel=new Button {Text="إلغاء",DialogResult=DialogResult.Cancel,Dock=DockStyle.Bottom,Height=44};
+                preview.Controls.Add(new TextBox{Text=incoming,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,Font=Font});
+                preview.Controls.Add(add);preview.Controls.Add(cancel);preview.CancelButton=cancel;
+                if(preview.ShowDialog(this)!=DialogResult.OK)return;
+            }
+            if(ReadNotes()!=old){output.Text="تغيّرت الملاحظات، أعد المعاينة.";return;}
+            WriteNotes(combined);
+            ShowNotes();
+        }
+    }
     void Execute(){
         string s=prompt.Text.Trim();
         string expr=Regex.Replace(s,@"(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
@@ -59,12 +107,7 @@ class Device : Form {
         else if(s.StartsWith("تذكر ")||s.StartsWith("احفظ ")){
             string note="• "+s.Substring(5).Trim(), all=note+Environment.NewLine+ReadNotes();
             if(all.Length>60000){output.Text="الملاحظات ممتلئة. احفظها في ملف قبل المسح.";return;}
-            Directory.CreateDirectory(Path.GetDirectoryName(notes));
-            string temp=notes+Guid.NewGuid().ToString("N");
-            try{
-                File.WriteAllBytes(temp,ProtectedData.Protect(Encoding.UTF8.GetBytes(all),null,DataProtectionScope.CurrentUser));
-                if(File.Exists(notes))File.Replace(temp,notes,null);else File.Move(temp,notes);
-            }finally{File.Delete(temp);}
+            WriteNotes(all);
             prompt.Clear();output.Text="حُفظت على الجهاز\r\n"+note;
         }else if(s=="ملاحظاتي")ShowNotes();
         else if(s.StartsWith("إعلان "))Poster(s.Substring(6).Trim());
@@ -199,6 +242,12 @@ class Device : Form {
         Application.EnableVisualStyles();
         if(args.Contains("--smoke")){
             using(var app=new Device()){
+                using(var memo=new MemoryStream(Encoding.UTF8.GetBytes("\uFEFFملاحظة\r\nثانية")))
+                    if(DecodeNotes(memo)!="ملاحظة"+Environment.NewLine+"ثانية")return 6;
+                foreach(var bad in new[]{new byte[240001],new byte[0],new byte[]{65,0,66},new byte[]{195,40}}){
+                    try{using(var invalid=new MemoryStream(bad))DecodeNotes(invalid);return 7;}
+                    catch(InvalidDataException){}catch(DecoderFallbackException){}
+                }
                 byte[] sample={1,2,3};
                 using(var exact=new MemoryStream(sample))
                 using(var extra=new MemoryStream(new byte[]{1,2,3,4}))

@@ -12,6 +12,16 @@ public class DeviceTest {
                 new java.io.ByteArrayInputStream(actual),expected));
         }
     }
+    @Test public void importTextOnly() throws Exception {
+        assertEquals("ملاحظة\nثانية",DeviceActivity.decodeNotes(new java.io.ByteArrayInputStream(
+            "\uFEFFملاحظة\r\nثانية".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        for(byte[] bad:new byte[][]{new byte[240001],{}, {65,0,66},{(byte)0xc3,40}}){
+            try{
+                DeviceActivity.decodeNotes(new java.io.ByteArrayInputStream(bad));
+                fail("Invalid document accepted");
+            }catch(java.io.IOException expected){}
+        }
+    }
     @Test public void offline() {
         assertEquals("20",DeviceActivity.calc("(٢ + ٣) × ٤"));
         assertEquals("30",DeviceActivity.calc("١٥٪ من ٢٠٠"));

@@ -62,6 +62,11 @@ public final class DeviceActivity extends Activity {
         button("حفظ النتيجة TXT",()->save("assistant.txt","text/plain",output.getText().toString().getBytes(UTF_8)));
         button("تصميم إعلان PNG من النص",()->poster(text()));
         button("مشروع فواتير ZIP باسم المتجر",()->invoice(text()));
+        button("استيراد ملاحظات TXT",()->{
+            try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("text/plain")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true),2);}
+            catch(ActivityNotFoundException e){notifySave("تعذّر فتح منتقي الملفات");}
+        });
         button("مسح الملاحظات",()->new AlertDialog.Builder(this).setMessage("حذف الملاحظات المحفوظة على الجهاز؟")
             .setNegativeButton("إلغاء",null).setPositiveButton("حذف",(d,i)->{
                 memory.edit().clear().apply();output.setText("تم المسح");input.setText("");
@@ -187,8 +192,55 @@ public final class DeviceActivity extends Activity {
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),1);}
         catch(ActivityNotFoundException e){pending=null;Toast.makeText(this,"تعذّر فتح منتقي الملفات",Toast.LENGTH_LONG).show();}
     }
+    static String decodeNotes(InputStream in)throws IOException{
+        if(in==null)throw new IOException();
+        byte[] bytes=new byte[240001];
+        int length=0;
+        while(length<bytes.length){
+            int n=in.read(bytes,length,bytes.length-length);
+            if(n==-1)break;
+            if(n==0)throw new IOException();
+            length+=n;
+        }
+        if(length==bytes.length)throw new IOException();
+        String text=UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes,0,length)).toString();
+        if(text.startsWith("\uFEFF"))text=text.substring(1);
+        text=text.replace("\r\n","\n").replace('\r','\n');
+        for(int i=0;i<text.length();i++){
+            char c=text.charAt(i);
+            if(Character.isISOControl(c)&&c!='\t'&&c!='\n')throw new IOException();
+        }
+        text=text.trim();
+        if(text.isEmpty()||text.length()>60000)throw new IOException();
+        return text;
+    }
+    void previewNotes(String incoming){
+        if(isFinishing()||isDestroyed())return;
+        String old=memory.getString("list","");
+        if(old.trim().equals(incoming)||old.startsWith(incoming+"\n")){
+            notifySave("النص موجود بالفعل في بداية الملاحظات");return;
+        }
+        String combined=incoming+"\n"+old;
+        if(combined.length()>60000){notifySave("مساحة الملاحظات لا تكفي، لم يتغير المحتوى.");return;}
+        new AlertDialog.Builder(this).setTitle("معاينة الملاحظات قبل إضافتها").setMessage(incoming)
+            .setNegativeButton("إلغاء",null).setPositiveButton("إضافة إلى ملاحظاتي",(d,i)->{
+                if(!old.equals(memory.getString("list",""))){notifySave("تغيّرت الملاحظات، أعد المعاينة.");return;}
+                memory.edit().putString("list",combined).apply();
+                output.setText(combined);
+            }).show();
+    }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
+        if(req==2){
+            if(code!=RESULT_OK||data==null||data.getData()==null||!"content".equals(data.getData().getScheme()))return;
+            saves.execute(()->{
+                try(InputStream in=getContentResolver().openInputStream(data.getData())){
+                    String incoming=decodeNotes(in);
+                    runOnUiThread(()->previewNotes(incoming));
+                }catch(Exception e){notifySave("اختر ملف TXT بترميز UTF-8 حتى ٢٤٠ كيلوبايت.");}
+            });
+            return;
+        }
         byte[] bytes=pending;pending=null;
         if(code!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri uri=data.getData();
