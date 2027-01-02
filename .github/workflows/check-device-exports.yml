@@ -1,0 +1,46 @@
+name: Verify installed preview exports offline
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exports:
+    if: github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.ref == 'refs/heads/develop' && github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 53284440580
+          name: Local-Windows
+          github-token: ${{ github.token }}
+          path: kit
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify installer and produce test exports with the installed assembly
+        shell: powershell
+        run: |
+          $setup = (Resolve-Path kit/Maenish-2.0.0-preview.1-Setup.exe).Path
+          if ((Get-FileHash $setup).Hash -ne 'f88ba546267a9f12a170223fbe66faad474950cb289a096023b9e3d94e74b7f1') { throw 'Unexpected build' }
+          if ((Start-Process $setup -ArgumentList '/VERYSILENT /NORESTART /CURRENTUSER' -Wait -PassThru).ExitCode) { throw 'Install failed' }
+          $app = [Reflection.Assembly]::LoadFrom("$env:LOCALAPPDATA\Programs\MaenishDevice\Device.exe")
+          $device = $app.GetType('Device')
+          $folder = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\exports").FullName
+          $editor = $device.GetMethod('AdEditor','NonPublic,Static')
+          $zip = $device.GetMethod('InvoiceZip','NonPublic,Static')
+          [IO.File]::WriteAllBytes("$folder\advert.html",$editor.Invoke($null,@('رحلة على البحر | ثلاث محطات | انطلق اليوم')))
+          [IO.File]::WriteAllBytes("$folder\v1.zip",$zip.Invoke($null,@('النور',$true,$false)))
+          [IO.File]::WriteAllBytes("$folder\v2.zip",$zip.Invoke($null,@('النور',$true,$true)))
+          $reader = New-Object IO.StreamReader($app.GetManifestResourceStream('images.html'))
+          [IO.File]::WriteAllText("$folder\images.html",$reader.ReadToEnd().Replace('SCENE_INDEX','1'))
+          $reader.Dispose()
+      - name: Check local file behaviour in Edge
+        run: |
+          python -m pip install --only-binary=:all: playwright==1.57.0 Pillow==12.2.0 imageio-ffmpeg==0.6.0
+          if ($LASTEXITCODE) { throw 'Test dependencies unavailable' }
+          python -B scripts/check_device_exports.py "$env:RUNNER_TEMP\exports"
