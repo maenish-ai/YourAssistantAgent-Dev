@@ -66,7 +66,7 @@ class Device : Form {
         grid.Controls.Add(prompt,0,1);grid.Controls.Add(ActionButton("نفّذ على الجهاز",Execute),0,2);grid.Controls.Add(output,0,3);
         FormClosing+=delegate{StopReading();};
         AddPair(grid,7,ActionButton("قراءة النتيجة أو التحديد",ReadReply),ActionButton("إيقاف الصوت",StopReading));
-        AddPair(grid,4,ActionButton("ملاحظاتي",ShowNotes),ActionButton("حفظ النتيجة TXT",delegate{Save("assistant.txt",Encoding.UTF8.GetBytes(output.Text));}));
+        AddPair(grid,4,ActionButton("عرض وتعديل الملاحظات",EditNotes),ActionButton("حفظ النتيجة TXT",delegate{Save("assistant.txt",Encoding.UTF8.GetBytes(output.Text));}));
         AddPair(grid,5,ActionButton("تصميم إعلان PNG",delegate{Poster(prompt.Text.Trim());}),ActionButton("مشروع فواتير ZIP",delegate{Invoice(prompt.Text.Trim());}));
         AddPair(grid,6,ActionButton("استيراد ملاحظات TXT",ImportNotes),ActionButton("مسح الملاحظات",delegate{
             if(MessageBox.Show("حذف الملاحظات المحفوظة على الجهاز؟",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
@@ -109,6 +109,33 @@ class Device : Form {
         text=text.Trim();
         if(text.Length==0||text.Length>60000)throw new InvalidDataException();
         return text.Replace("\n",Environment.NewLine);
+    }
+    static string CheckEdit(string original,string current,string draft){
+        if(original!=current)return "تغيّرت الملاحظات. انسخ تعديلاتك وأعد فتح المحرر.";
+        if(String.IsNullOrWhiteSpace(draft))return "للحذف الكامل استخدم مسح الملاحظات";
+        if(draft.Length>60000)return "الحد الأقصى ٦٠ ألف حرف";
+        if(draft.Any(c=>Char.IsControl(c)&&c!='\t'&&c!='\r'&&c!='\n'))return "النص يحتوي على محارف تحكم";
+        return "";
+    }
+    void EditNotes(){
+        string original=ReadNotes();
+        using(var dialog=new Form{Text="ملاحظاتي على الجهاز",RightToLeft=RightToLeft.Yes,Size=new Size(510,450),StartPosition=FormStartPosition.CenterParent}){
+            var editor=new TextBox{Multiline=true,AcceptsReturn=true,MaxLength=0,Text=original,Font=Font,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
+            var save=new Button{Text="تأكيد حفظ التعديلات",Dock=DockStyle.Bottom,Height=44};
+            var cancel=new Button{Text="إلغاء",DialogResult=DialogResult.Cancel,Dock=DockStyle.Bottom,Height=44};
+            dialog.Controls.Add(editor);dialog.Controls.Add(save);dialog.Controls.Add(cancel);
+            dialog.CancelButton=cancel;
+            save.Click+=delegate{
+                try{
+                    string draft=editor.Text;
+                    string error=CheckEdit(original,ReadNotes(),draft);
+                    if(error!=""){MessageBox.Show(dialog,error);return;}
+                    if(draft!=original)WriteNotes(draft);
+                    dialog.DialogResult=DialogResult.OK;
+                }catch(Exception){MessageBox.Show(dialog,"تعذّر الحفظ. انسخ تعديلاتك قبل الإغلاق.");}
+            };
+            if(dialog.ShowDialog(this)==DialogResult.OK)ShowNotes();
+        }
     }
     void ImportNotes(){
         using(var picker=new OpenFileDialog {Filter="Text (*.txt)|*.txt",CheckFileExists=true}){
@@ -174,6 +201,7 @@ class Device : Form {
             WriteNotes(all);
             prompt.Clear();output.Text="حُفظت على الجهاز\r\n"+note;
         }else if(s=="ملاحظاتي")ShowNotes();
+        else if(s=="تعديل الملاحظات")EditNotes();
         else if(s.StartsWith("إعلان "))Poster(s.Substring(6).Trim());
         else if(s.StartsWith("فواتير "))Invoice(s.Substring(7).Trim());
         else if(s.StartsWith("ابحث في ملاحظاتي "))output.Text=FindNotes(ReadNotes(),s.Substring("ابحث في ملاحظاتي ".Length).Trim());
@@ -339,6 +367,8 @@ class Device : Form {
                     try{using(var invalid=new MemoryStream(bad))DecodeNotes(invalid);return 7;}
                     catch(InvalidDataException){}catch(DecoderFallbackException){}
                 }
+                if(CheckEdit("أ","ب","ج")==""||CheckEdit("أ","أ"," ").Length==0||
+                    CheckEdit("","","ملاحظة")!=""||CheckEdit("","",new string('x',60001))=="")return 11;
                 if(RestoreProject("1النور",true)!="برنامج محل هواتف بالأقساط باسم النور"||
                     RestoreProject("2النور",false)!=RestoreProject("1النور",true)||RestoreProject("1<bad>",false)!="")return 10;
                 if(FindNotes("شراء هاتف أحمد\nشراء شاحن","احمد هاتف")!="شراء هاتف أحمد")return 9;

@@ -13,6 +13,10 @@ public class DeviceTest {
         }
     }
     @Test public void importTextOnly() throws Exception {
+        assertEquals("",DeviceActivity.checkEdit("أ","أ","ب"));
+        assertFalse(DeviceActivity.checkEdit("أ","ب","ج").isEmpty());
+        assertFalse(DeviceActivity.checkEdit("أ","أ"," ").isEmpty());
+        assertFalse(DeviceActivity.checkEdit("","",new String(new char[60001]).replace((char)0,'x')).isEmpty());
         assertEquals("ملاحظة\nثانية",DeviceActivity.decodeNotes(new java.io.ByteArrayInputStream(
             "\uFEFFملاحظة\r\nثانية".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
         for(byte[] bad:new byte[][]{new byte[240001],{}, {65,0,66},{(byte)0xc3,40}}){

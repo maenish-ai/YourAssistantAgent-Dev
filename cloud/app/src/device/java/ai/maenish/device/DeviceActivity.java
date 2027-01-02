@@ -102,6 +102,7 @@ public final class DeviceActivity extends Activity {
         output.setTextIsSelectable(true);output.setId(102);output.setFreezesText(true);
         button("قراءة النتيجة أو التحديد",this::readSelection);
         button("إيقاف الصوت",this::stopReading);
+        button("تعديل الملاحظات",this::editNotes);
         button("ملاحظاتي",()->output.setText(memory.getString("list","لا توجد ملاحظات")));
         button("حفظ النتيجة TXT",()->save("assistant.txt","text/plain",output.getText().toString().getBytes(UTF_8)));
         button("تصميم إعلان PNG من النص",()->poster(text()));
@@ -221,10 +222,11 @@ public final class DeviceActivity extends Activity {
         else if(s.startsWith("تذكر ")||s.startsWith("احفظ ")){
             String note="• "+s.substring(5).trim();
             String old=memory.getString("list","");
-            if(old.length()+note.length()>60000){output.setText("الملاحظات ممتلئة. احفظها في ملف قبل المسح.");return;}
+            if(old.length()+note.length()+1>60000){output.setText("الملاحظات ممتلئة. احفظها في ملف قبل المسح.");return;}
             memory.edit().putString("list",note+"\n"+old).apply();
             input.setText("");output.setText("حُفظت على الجهاز\n"+note);
         } else if(s.equals("ملاحظاتي"))output.setText(memory.getString("list","لا توجد ملاحظات"));
+        else if(s.equals("تعديل الملاحظات"))editNotes();
         else if(s.startsWith("قائمة ")){
             StringBuilder b=new StringBuilder();
             for(String item:s.substring(6).split("[،,;؛\\n]"))if(!item.trim().isEmpty())b.append("☐ ").append(item.trim()).append("\n");
@@ -323,6 +325,35 @@ public final class DeviceActivity extends Activity {
         text=text.trim();
         if(text.isEmpty()||text.length()>60000)throw new IOException();
         return text;
+    }
+    static String checkEdit(String original,String current,String draft){
+        if(!original.equals(current))return "تغيّرت الملاحظات. انسخ تعديلاتك وأعد فتح المحرر.";
+        if(draft.trim().isEmpty())return "للحذف الكامل استخدم مسح الملاحظات";
+        if(draft.length()>60000)return "الحد الأقصى ٦٠ ألف حرف";
+        for(int i=0;i<draft.length();i++){
+            char c=draft.charAt(i);
+            if(Character.isISOControl(c)&&c!='\t'&&c!='\r'&&c!='\n')return "النص يحتوي على محارف تحكم";
+        }
+        return "";
+    }
+    void editNotes(){
+        String original=memory.getString("list","");
+        EditText editor=new EditText(this);
+        editor.setMinLines(4);editor.setMaxLines(10);
+        editor.setGravity(Gravity.TOP|Gravity.START);
+        editor.setText(original);
+        editor.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("ملاحظاتي على الجهاز")
+            .setView(editor).setNegativeButton("إلغاء",null).setPositiveButton("تأكيد الحفظ",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String draft=editor.getText().toString();
+            String error=checkEdit(original,memory.getString("list",""),draft);
+            if(!error.isEmpty()){editor.setError(error);return;}
+            if(!draft.equals(original))memory.edit().putString("list",draft).apply();
+            output.setText(draft);
+            dialog.dismiss();
+        }));
+        dialog.show();
     }
     void previewNotes(String incoming){
         if(isFinishing()||isDestroyed())return;
