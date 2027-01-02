@@ -10,7 +10,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Linq;
 
-[assembly:System.Reflection.AssemblyVersion("2.0.0.1")]
+[assembly:System.Reflection.AssemblyVersion("2.0.0.2")]
 partial class Device : Form {
     const string Help="للمراجعة اكتب «سجل الجلسات». جرّب «ثلاث صور عن البحر» أو «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
@@ -54,7 +54,7 @@ partial class Device : Form {
     }
 
     Device(){
-        Text="مساعدي المحلي  •  2.0.0-preview.1";Font=new Font("Segoe UI",12);
+        Text="مساعدي المحلي  •  2.0.0-preview.2";Font=new Font("Segoe UI",12);
         RightToLeft=RightToLeft.Yes;BackColor=Color.FromArgb(237,245,243);ForeColor=Color.FromArgb(21,60,66);
         StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(530,580);ClientSize=new Size(650,630);
         var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Padding=new Padding(18)};

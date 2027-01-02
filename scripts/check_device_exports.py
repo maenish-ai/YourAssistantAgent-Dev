@@ -33,9 +33,18 @@ def check_shop(page, root):
             download.value.save_as(root/'shop.json')
         else:
             assert page.locator('#plan').is_visible()
-            page.once('dialog',lambda d:d.dismiss())
+            expect(page.locator('#total')).to_have_text('0.00')
+            rejected=[]
+            def reject(dialog):
+                dialog.dismiss()
+                rejected.append(True)
+            page.once('dialog',reject)
             page.set_input_files('#file',root/'shop.json')
-            page.wait_for_timeout(500)
+            for _ in range(100):
+                if rejected:
+                    break
+                page.wait_for_timeout(50)
+            assert rejected
             expect(page.locator('#total')).to_have_text('0.00')
             page.once('dialog',lambda d:d.accept())
             page.set_input_files('#file',root/'shop.json')
@@ -49,6 +58,9 @@ def check_shop(page, root):
             page.click('#pay button')
             page.reload()
             expect(page.locator('#owed')).to_have_text('15.68')
+    page.goto((root/'v1'/'index.html').as_uri())
+    expect(page.locator('#owed')).to_have_text('9.01')
+    expect(page.locator('#total')).to_have_text('10.01')
     print('PASS shop sale, reload, backup, decline, migration, instalments and payment')
 
 

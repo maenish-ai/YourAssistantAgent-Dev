@@ -81,10 +81,35 @@ jobs:
           $setup = (Get-Item local-out\*.exe).FullName
           if ((Start-Process $setup -ArgumentList '/VERYSILENT /NORESTART /CURRENTUSER' -Wait -PassThru).ExitCode) { throw 'Install failed' }
           $app = "$env:LOCALAPPDATA\Programs\MaenishDevice\Device.exe"
-          if ([Reflection.AssemblyName]::GetAssemblyName($app).Version.ToString() -ne '2.0.0.1') { throw 'Wrong installed version' }
+          if ([Reflection.AssemblyName]::GetAssemblyName($app).Version.ToString() -ne '2.0.0.2') { throw 'Wrong installed version' }
           if ($env:GITHUB_REPOSITORY -eq 'maenish-ai/YourAssistantAgent-Dev') { $env:DEVICE_UPGRADE_CHECK = '1' }
           if ((Start-Process $app -ArgumentList '--smoke' -Wait -PassThru).ExitCode) { throw 'Local smoke failed' }
           (Get-FileHash $setup).Hash | Set-Content -Encoding ascii local-out/SHA256SUMS
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Produce offline test exports with the installed assembly
+        env:
+          AD_TEXT: رحلة على البحر | ثلاث محطات | انطلق اليوم
+          SHOP_TEXT: النور
+        shell: powershell
+        run: |
+          $app = [Reflection.Assembly]::LoadFrom("$env:LOCALAPPDATA\Programs\MaenishDevice\Device.exe")
+          $device = $app.GetType('Device')
+          $folder = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\exports").FullName
+          $editor = $device.GetMethod('AdEditor',[System.Reflection.BindingFlags]'NonPublic,Static')
+          $zip = $device.GetMethod('InvoiceZip',[System.Reflection.BindingFlags]'NonPublic,Static')
+          [IO.File]::WriteAllBytes("$folder\advert.html",$editor.Invoke($null,@($env:AD_TEXT)))
+          [IO.File]::WriteAllBytes("$folder\v1.zip",$zip.Invoke($null,@($env:SHOP_TEXT,$true,$false)))
+          [IO.File]::WriteAllBytes("$folder\v2.zip",$zip.Invoke($null,@($env:SHOP_TEXT,$true,$true)))
+          $reader = [IO.StreamReader]::new($app.GetManifestResourceStream('images.html'))
+          [IO.File]::WriteAllText("$folder\images.html",$reader.ReadToEnd().Replace('SCENE_INDEX','1'))
+          $reader.Dispose()
+      - name: Check local file behaviour in Edge
+        run: |
+          python -m pip install --only-binary=:all: playwright==1.57.0 Pillow==12.2.0 imageio-ffmpeg==0.6.0
+          if ($LASTEXITCODE) { throw 'Test dependencies unavailable' }
+          python -B scripts/check_device_exports.py "$env:RUNNER_TEMP\exports"
       - uses: actions/upload-artifact@v7
         if: github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.event_name == 'push' && github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[device-kit]')
         with:

@@ -134,7 +134,7 @@ jobs:
           nohup emulator -avd cloudtest -memory 2048 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
           gradle --no-daemon -PdeviceOnly :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
           mkdir -p local-out
-          cp app/build/device/outputs/apk/release/app-release.apk local-out/Maenish-2.0.0-preview.1.apk
+          cp app/build/device/outputs/apk/release/app-release.apk local-out/Maenish-2.0.0-preview.2.apk
           (cd local-out && sha256sum *.apk > SHA256SUMS)
           gradle --no-daemon :app:assembleDebug :app:assembleRelease
           mkdir delivery
@@ -156,9 +156,9 @@ jobs:
             sleep 2
           done
           adb shell input keyevent 82
-          adb install -r local-out/Maenish-2.0.0-preview.1.apk
+          adb install -r local-out/Maenish-2.0.0-preview.2.apk
           adb shell dumpsys package ai.maenish.device.preview > "$RUNNER_TEMP/device-package.txt"
-          grep -F 'versionName=2.0.0-preview.1' "$RUNNER_TEMP/device-package.txt"
+          grep -F 'versionName=2.0.0-preview.2' "$RUNNER_TEMP/device-package.txt"
           if grep -F 'android.permission.INTERNET' "$RUNNER_TEMP/device-package.txt"; then exit 1; fi
           adb shell am start -W -n ai.maenish.device.preview/ai.maenish.device.DeviceActivity | grep 'Status: ok'
           upgrade=false

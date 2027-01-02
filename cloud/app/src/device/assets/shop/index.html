@@ -109,7 +109,8 @@ function nextDue(s){
 const $=id=>document.getElementById(id),shop=$("shop").textContent;
 const installments=false; // edition
 $("plan").hidden=!installments;
-const key="phones/v1/"+shop;
+// Some browsers share file: storage across folders. Never auto-adopt v1 on upgrade.
+const key=(installments?"phones/v2/":"phones/v1/")+shop;
 const fmt=v=>(v/100).toFixed(2);
 function today(){
  const d=new Date();
@@ -199,6 +200,7 @@ $("file").onchange=async e=>{
 window.addEventListener("storage",e=>{if(e.key===key||e.key===null)message("تغيّرت البيانات في نافذة أخرى. أعد التحميل.")});
 try{
  raw=localStorage.getItem(key);events=JSON.parse(raw===null?"[]":raw);state=ledger(events);draw();
+ if(installments&&raw===null)message("نسخة الأقساط مستقلة. انقل البيانات باسترجاع ملف JSON من النسخة القديمة.");
 }catch(e){
  message("تعذّر فتح التخزين المحلي. افتح الملف في متصفح يدعم حفظ البيانات.");
  for(const form of document.forms)form.querySelector("button").disabled=true;

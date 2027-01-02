@@ -98,7 +98,7 @@ public final class DeviceActivity extends Activity {
         panel.setPadding(dp(18),dp(42),dp(18),dp(46));
         panel.setBackgroundColor(0xffedf5f3);scroll.addView(panel);setContentView(scroll);
         add(new TextView(this),"مساعدي المحلي",26,0);
-        add(new TextView(this),"الاتصال اختياري   •   2.0.0-preview.1",14,0);
+        add(new TextView(this),"الاتصال اختياري   •   2.0.0-preview.2",14,0);
         input=add(new EditText(this),"",18,Color.WHITE);
         input.setHint("مثلاً احسب ١٢ × ٥ أو تذكر موعد الطبيب");
         input.setMinLines(2); input.setId(101);

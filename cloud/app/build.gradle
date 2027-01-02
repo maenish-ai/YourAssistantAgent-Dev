@@ -29,8 +29,8 @@ if (project.hasProperty('deviceOnly')) {
     android {
         defaultConfig {
             applicationId 'ai.maenish.device'
-            versionName '2.0.0-preview.1'
-            versionCode 30
+            versionName '2.0.0-preview.2'
+            versionCode 31
         }
         sourceSets {
             androidTest.java.srcDirs = ["src/deviceTest/java"]
