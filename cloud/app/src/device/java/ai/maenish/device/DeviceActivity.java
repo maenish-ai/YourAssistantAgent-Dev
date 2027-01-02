@@ -107,7 +107,7 @@ public final class DeviceActivity extends Activity {
         button("حفظ النتيجة TXT",()->save("assistant.txt","text/plain",output.getText().toString().getBytes(UTF_8)));
         button("تصميم إعلان PNG من النص",()->poster(text()));
         button("مشروع فواتير ZIP باسم المتجر",()->invoice(text()));
-        button("استيراد ملاحظات TXT",()->{
+        button("فتح ملف TXT",()->{
             try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("text/plain")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true),2);}
             catch(ActivityNotFoundException e){notifySave("تعذّر فتح منتقي الملفات");}
@@ -358,13 +358,14 @@ public final class DeviceActivity extends Activity {
     void previewNotes(String incoming){
         if(isFinishing()||isDestroyed())return;
         String old=memory.getString("list","");
-        if(old.trim().equals(incoming)||old.startsWith(incoming+"\n")){
-            notifySave("النص موجود بالفعل في بداية الملاحظات");return;
-        }
-        String combined=incoming+"\n"+old;
-        if(combined.length()>60000){notifySave("مساحة الملاحظات لا تكفي، لم يتغير المحتوى.");return;}
-        new AlertDialog.Builder(this).setTitle("معاينة الملاحظات قبل إضافتها").setMessage(incoming)
+        new AlertDialog.Builder(this).setTitle("معاينة ملف نصي").setMessage(incoming)
+            .setNeutralButton("عرض فقط",(d,i)->output.setText(incoming))
             .setNegativeButton("إلغاء",null).setPositiveButton("إضافة إلى ملاحظاتي",(d,i)->{
+                if(old.trim().equals(incoming)||old.startsWith(incoming+"\n")){
+                    notifySave("النص موجود بالفعل في بداية الملاحظات");return;
+                }
+                String combined=incoming+"\n"+old;
+                if(combined.length()>60000){notifySave("مساحة الملاحظات لا تكفي، لم يتغير المحتوى.");return;}
                 if(!old.equals(memory.getString("list",""))){notifySave("تغيّرت الملاحظات، أعد المعاينة.");return;}
                 memory.edit().putString("list",combined).apply();
                 output.setText(combined);

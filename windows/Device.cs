@@ -68,7 +68,7 @@ class Device : Form {
         AddPair(grid,7,ActionButton("قراءة النتيجة أو التحديد",ReadReply),ActionButton("إيقاف الصوت",StopReading));
         AddPair(grid,4,ActionButton("عرض وتعديل الملاحظات",EditNotes),ActionButton("حفظ النتيجة TXT",delegate{Save("assistant.txt",Encoding.UTF8.GetBytes(output.Text));}));
         AddPair(grid,5,ActionButton("تصميم إعلان PNG",delegate{Poster(prompt.Text.Trim());}),ActionButton("مشروع فواتير ZIP",delegate{Invoice(prompt.Text.Trim());}));
-        AddPair(grid,6,ActionButton("استيراد ملاحظات TXT",ImportNotes),ActionButton("مسح الملاحظات",delegate{
+        AddPair(grid,6,ActionButton("فتح ملف TXT",ImportNotes),ActionButton("مسح الملاحظات",delegate{
             if(MessageBox.Show("حذف الملاحظات المحفوظة على الجهاز؟",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
                 File.Delete(notes);output.Text="تم المسح";prompt.Clear();
             }
@@ -144,17 +144,20 @@ class Device : Form {
             try{using(var input=picker.OpenFile())incoming=DecodeNotes(input);}
             catch(Exception){output.Text="اختر ملف TXT بترميز UTF-8 حتى ٢٤٠ كيلوبايت.";return;}
             string old=ReadNotes(),combined=incoming+Environment.NewLine+old;
+            using(var preview=new Form {Text="معاينة ملف نصي",RightToLeft=RightToLeft.Yes,Size=new Size(490,420),StartPosition=FormStartPosition.CenterParent}){
+                var add=new Button {Text="إضافة إلى ملاحظاتي",DialogResult=DialogResult.OK,Dock=DockStyle.Bottom,Height=44};
+                var cancel=new Button {Text="إلغاء",DialogResult=DialogResult.Cancel,Dock=DockStyle.Bottom,Height=44};
+                preview.Controls.Add(new TextBox{Text=incoming,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,Font=Font});
+                preview.Controls.Add(new Button{Text="عرض دون إضافة للملاحظات",DialogResult=DialogResult.Ignore,Dock=DockStyle.Bottom,Height=44});
+                preview.Controls.Add(add);preview.Controls.Add(cancel);preview.CancelButton=cancel;
+                var choice=preview.ShowDialog(this);
+                if(choice==DialogResult.Ignore){output.Text=incoming;return;}
+                if(choice!=DialogResult.OK)return;
+            }
             if(old.Trim()==incoming||old.StartsWith(incoming+Environment.NewLine,StringComparison.Ordinal)){
                 output.Text="النص موجود بالفعل في بداية الملاحظات";return;
             }
             if(combined.Length>60000){output.Text="مساحة الملاحظات لا تكفي، لم يتغير المحتوى.";return;}
-            using(var preview=new Form {Text="معاينة الملاحظات قبل إضافتها",RightToLeft=RightToLeft.Yes,Size=new Size(490,420),StartPosition=FormStartPosition.CenterParent}){
-                var add=new Button {Text="إضافة إلى ملاحظاتي",DialogResult=DialogResult.OK,Dock=DockStyle.Bottom,Height=44};
-                var cancel=new Button {Text="إلغاء",DialogResult=DialogResult.Cancel,Dock=DockStyle.Bottom,Height=44};
-                preview.Controls.Add(new TextBox{Text=incoming,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,Font=Font});
-                preview.Controls.Add(add);preview.Controls.Add(cancel);preview.CancelButton=cancel;
-                if(preview.ShowDialog(this)!=DialogResult.OK)return;
-            }
             if(ReadNotes()!=old){output.Text="تغيّرت الملاحظات، أعد المعاينة.";return;}
             WriteNotes(combined);
             ShowNotes();
