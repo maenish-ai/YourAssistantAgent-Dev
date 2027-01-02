@@ -34,12 +34,12 @@ jobs:
           $app = [Reflection.Assembly]::LoadFrom("$env:LOCALAPPDATA\Programs\MaenishDevice\Device.exe")
           $device = $app.GetType('Device')
           $folder = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\exports").FullName
-          $editor = $device.GetMethod('AdEditor','NonPublic,Static')
-          $zip = $device.GetMethod('InvoiceZip','NonPublic,Static')
+          $editor = $device.GetMethod('AdEditor',[System.Reflection.BindingFlags]'NonPublic,Static')
+          $zip = $device.GetMethod('InvoiceZip',[System.Reflection.BindingFlags]'NonPublic,Static')
           [IO.File]::WriteAllBytes("$folder\advert.html",$editor.Invoke($null,@($env:AD_TEXT)))
           [IO.File]::WriteAllBytes("$folder\v1.zip",$zip.Invoke($null,@($env:SHOP_TEXT,$true,$false)))
           [IO.File]::WriteAllBytes("$folder\v2.zip",$zip.Invoke($null,@($env:SHOP_TEXT,$true,$true)))
-          $reader = New-Object IO.StreamReader($app.GetManifestResourceStream('images.html'))
+          $reader = [IO.StreamReader]::new($app.GetManifestResourceStream('images.html'))
           [IO.File]::WriteAllText("$folder\images.html",$reader.ReadToEnd().Replace('SCENE_INDEX','1'))
           $reader.Dispose()
       - name: Check local file behaviour in Edge
