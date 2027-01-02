@@ -38,8 +38,23 @@ jobs:
         working-directory: windows
         run: |
           $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $compiler /codepage:65001 /target:winexe /out:Device.exe /resource:../cloud/app/src/device/assets/tools.tsv,tools.tsv /reference:Microsoft.CSharp.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.IO.Compression.dll /resource:../cloud/app/src/main/assets/index.html,index.html /resource:../cloud/app/src/main/assets/tests.csv,tests.csv /resource:../cloud/app/src/main/assets/calculator.wat,calculator.wat /resource:../cloud/app/src/device/assets/shop/index.html,shop.index.html /resource:../cloud/app/src/device/assets/shop/README.txt,shop.README.txt /resource:../cloud/app/src/device/assets/shop/test.cjs,shop.test.cjs Device.cs
+          $bt = Join-Path $env:RUNNER_TEMP "bluetooth.zip"
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/inthehand.net.bluetooth/4.2.5/inthehand.net.bluetooth.4.2.5.nupkg' -OutFile $bt
+          if ((Get-FileHash $bt).Hash -ne '830e1dbaf0be6bea748c7aa9526553515ed1637e3ef20168b6a5c4687efdd292') { throw 'Bluetooth package mismatch' }
+          Expand-Archive $bt -DestinationPath "$env:RUNNER_TEMP/bt"
+          Copy-Item "$env:RUNNER_TEMP/bt/lib/net462/InTheHand.Net.Bluetooth.dll" .
+          & $compiler /codepage:65001 /target:winexe /out:Device.exe /reference:InTheHand.Net.Bluetooth.dll /resource:../cloud/app/src/device/assets/tools.tsv,tools.tsv /reference:Microsoft.CSharp.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.IO.Compression.dll /resource:../cloud/app/src/main/assets/index.html,index.html /resource:../cloud/app/src/main/assets/tests.csv,tests.csv /resource:../cloud/app/src/main/assets/calculator.wat,calculator.wat /resource:../cloud/app/src/device/assets/shop/index.html,shop.index.html /resource:../cloud/app/src/device/assets/shop/README.txt,shop.README.txt /resource:../cloud/app/src/device/assets/shop/test.cjs,shop.test.cjs LocalTransfer.cs Device.cs
           if ($LASTEXITCODE) { throw 'Device compilation failed' }
+          & $compiler /codepage:65001 /main:Exchange /out:Exchange.exe /reference:InTheHand.Net.Bluetooth.dll /reference:Microsoft.CSharp.dll /reference:System.Security.dll /reference:System.IO.Compression.dll LocalTransfer.cs Device.cs ../scripts/transfer/Exchange.cs
+          if ($LASTEXITCODE) { throw 'Transfer test compilation failed' }
+          javac -encoding UTF-8 -d . ../cloud/app/src/device/java/ai/maenish/device/LocalTransfer.java ../scripts/transfer/Exchange.java
+          if ($LASTEXITCODE) { throw 'Java transfer test compilation failed' }
+          java -cp . ai.maenish.device.Exchange
+          if ($LASTEXITCODE) { throw 'Android frame creation failed' }
+          ./Exchange.exe
+          if ($LASTEXITCODE) { throw 'Windows transfer test failed' }
+          java -cp . ai.maenish.device.Exchange read
+          if ($LASTEXITCODE) { throw 'Android frame verification failed' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" device.iss
           if ($LASTEXITCODE) { throw 'Device setup failed' }
           $setup = (Get-Item local-out\*.exe).FullName

@@ -54,7 +54,13 @@ public final class DeviceActivity extends Activity {
         }));}catch(RuntimeException unavailable){stopReading();notifySave("تعذرت قراءة النص");}
     }
 
+    private final BluetoothTransfer transfer=new BluetoothTransfer(this);
+    @Override protected void onStart(){super.onStart();transfer.started();}
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
+        super.onRequestPermissionsResult(code,names,results);transfer.permission(code,results);
+    }
     @Override protected void onStop() {
+        transfer.stopped();
         stopReading();
         super.onStop();
     }
@@ -102,6 +108,7 @@ public final class DeviceActivity extends Activity {
         output.setTextIsSelectable(true);output.setId(102);output.setFreezesText(true);
         button("قراءة النتيجة أو التحديد",this::readSelection);
         button("إيقاف الصوت",this::stopReading);
+        button("نقل بلوتوث",transfer::choose);
         button("تعديل الملاحظات",this::editNotes);
         button("ملاحظاتي",()->output.setText(memory.getString("list","لا توجد ملاحظات")));
         button("حفظ النتيجة TXT",()->save("assistant.txt","text/plain",output.getText().toString().getBytes(UTF_8)));
@@ -503,6 +510,7 @@ public final class DeviceActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
+        if(transfer.picked(req,code,data))return;
         if(req==2){
             if(code!=RESULT_OK||data==null||data.getData()==null||!"content".equals(data.getData().getScheme()))return;
             saves.execute(()->{
