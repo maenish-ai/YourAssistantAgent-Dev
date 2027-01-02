@@ -39,6 +39,11 @@ public class DeviceTest {
             assertEquals("",DeviceActivity.topicUrl("../"));
             assertEquals("",DeviceActivity.toolTopic("تذكر أدوات الفيديو"));
         }
+        assertEquals(1,DeviceActivity.sceneIndex("ثلاث صور عن قارب"));
+        assertEquals(-1,DeviceActivity.sceneIndex("تذكر ثلاث صور"));
+        try(java.io.InputStream stream=assets.open("images.html")){
+            assertTrue(DeviceActivity.decodeNotes(stream).contains("SCENE_INDEX"));
+        }
         String html=new String(DeviceActivity.adEditor(assets,"عنوان|عرض|</script><script>bad()"),java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(html.contains("Mp4Muxer")&&html.length()>300000);
         assertFalse(html.contains("bad()")||html.contains("LINES64")||html.contains("WIND64"));

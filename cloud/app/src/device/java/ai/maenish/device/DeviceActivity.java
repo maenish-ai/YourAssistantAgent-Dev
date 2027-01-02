@@ -124,8 +124,26 @@ public final class DeviceActivity extends Activity {
                 memory.edit().remove("list").apply();output.setText("تم المسح");input.setText("");
             }).show());
     }
-    static final String help="جرّب «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    static final String help="جرّب «ثلاث صور عن البحر» أو «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
+    static int sceneIndex(String request){
+        String q=fold(request);
+        if(!Pattern.compile("^(ثلاث|ثلاثة|٣|3) صور( |$)").matcher(q).find())return -1;
+        String[] terms={"قارب|شراع","منار","جبال|جبل|ثلج","غاب|اشجار","حديق|زهور|ورد","صحراء|كثبان"};
+        for(int i=0;i<terms.length;i++)if(Pattern.compile(terms[i]).matcher(q).find())return i+1;
+        return 0;
+    }
+    void images(int scene){
+        new AlertDialog.Builder(this).setTitle("ثلاث صور")
+            .setMessage("حفظ صفحة محلية لاختيار مشهد عام من سبعة مشاهد؟ لن يُنسخ نص الطلب. التوليد الخارجي يتطلب موافقة إضافية في المتصفح.")
+            .setNegativeButton("إلغاء",null).setPositiveButton("حفظ",(dialog,i)->{
+                try(InputStream stream=getAssets().open("images.html")){
+                    String page=decodeNotes(stream).replace("SCENE_INDEX",Integer.toString(scene));
+                    output.setText("افتح الصفحة واختر المشهد الأقرب لطلبك ثم راجع الوصف قبل الإرسال.");
+                    save("images.html","text/html",page.getBytes(UTF_8));
+                }catch(IOException e){output.setText("تعذّر تجهيز صفحة الصور");}
+            }).show();
+    }
     static String toolTopic(String request){
         String q=fold(request);
         if(q.startsWith("افتح ادوات "))q=q.substring(5);
@@ -338,6 +356,7 @@ public final class DeviceActivity extends Activity {
             }catch(IOException e){output.setText("تعذّر فتح دليل الأدوات");}
             return;
         }
+        int scene=sceneIndex(s);if(scene>=0){images(scene);return;}
         if(handleSkill(s))return;
         if(s.matches("[اإ]نس[َ]? [آا]خر مشروع")){
             new AlertDialog.Builder(this).setMessage("مسح وصف المشروع فقط وإبقاء الملفات؟")

@@ -1,0 +1,155 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://raw.githubusercontent.com/pollinations/pollinations/master/APIDOCS.md https://image.pollinations.ai/prompt/; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>ثلاث صور • مساعدي</title>
+<style>
+body{background:#0b2229;color:#f5f6ee;font:17px/1.65 system-ui;padding:22px;margin:auto;max-width:840px}
+small,output{color:#ffc98a}h1{margin:0}p{color:#c0d9d8}select,button,a{font:inherit;border:0;border-radius:10px;padding:10px}
+select{width:100%;color:white;background:#193941;border:1px solid #46737a}button,a{background:#ffc98a;color:#122d34;font-weight:bold;text-decoration:none}
+button:disabled{opacity:.45}output,label{display:block;margin:16px 0}#stop{background:#daecee}
+section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}img{width:100%;border-radius:12px;display:block;margin:0 0 14px}article{margin-bottom:14px}
+</style>
+<small>مساعدي　 /　 خدمة خارجية</small><h1>ثلاث صور لوصف واحد</h1>
+<p>اختر مشهداً عاماً. بعد الموافقة نفحص وثائق GitHub، ثم نرسل الوصف الإنجليزي أدناه إلى Pollinations Classic بثلاث قيم مختلفة للبذرة. قد يُنشر الوصف والصور ويظهر عنوان اتصالك للخدمتين. لا حساب أو دفع. يُطلب فلتر الأمان من المزوّد، ولا يجري فحص مستقل لمحتوى المشهد على الجهاز. صورة واحدة كل ٤٦ ثانية على الأقل.</p>
+<select aria-label="المشهد">
+<option value="A turquoise sea with white waves and a sandy beach at sunrise">بحر وشاطئ عند الشروق</option>
+<option value="A red sailboat on a calm blue sea at sunset">قارب شراعي أحمر عند الغروب</option>
+<option value="A white lighthouse on a rocky coastline at dusk">منارة على ساحل صخري</option>
+<option value="Snow capped mountains above a pristine alpine lake">جبال ثلجية فوق بحيرة</option>
+<option value="A lush green forest with sunbeams and a winding stream">غابة خضراء وجدول ماء</option>
+<option value="A garden of colorful spring flowers in soft daylight">حديقة زهور الربيع</option>
+<option value="Golden desert sand dunes under a starry night sky">كثبان رملية تحت النجوم</option>
+</select>
+<p id=prompt dir=ltr></p>
+<label><input type=checkbox> أوافق على إرسال هذا الوصف العام وفحص الحصة. الإلغاء يوقف الطلبات القادمة ولا يسحب ما أُرسل.</label>
+<button id=run disabled>إنشاء ثلاث صور</button> <button id=stop disabled>إلغاء</button>
+<output role=status>لم يُرسل شيء.</output><section></section>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),pick=$('select'),consent=$('input'),run=$('#run'),stop=$('#stop'),info=$('output');
+const gallery=$('section'),docs='https://raw.githubusercontent.com/pollinations/pollinations/master/APIDOCS.md';
+const scenes=Array.from(pick.options,o=>o.value);
+let job=null,images=[],next=0;
+const key='assistant.classic.next';
+function deadline(){
+ try{return Math.max(next,Number(localStorage.getItem(key))||0)}catch{return next}
+}
+function defer(ms){
+ next=Math.max(deadline(),Date.now()+ms);
+ try{localStorage.setItem(key,String(next))}catch{}
+}
+function choose(){
+ if(job)return;
+ for(const item of images)URL.revokeObjectURL(item.url);
+ images=[];gallery.replaceChildren();consent.disabled=false;run.textContent="إنشاء ثلاث صور";consent.checked=false;run.disabled=true;
+ $('#prompt').textContent=pick.value;
+ info.textContent='راجع الوصف قبل الموافقة.';
+}
+pick.selectedIndex=SCENE_INDEX;pick.onchange=choose;choose();
+consent.onchange=()=>run.disabled=!consent.checked;
+stop.onclick=()=>job?.abort();
+function reviewed(text){
+ const lines=text.split(/\r?\n/).map(s=>s.trim());
+ return lines.includes('> **Free · no signup · rate-limited.** The Classic API is kept stable for existing apps.') &&
+ lines.includes('Free requests are anonymous and limited per IP address:') &&
+ lines.includes('https://image.pollinations.ai/prompt/{your prompt}') &&
+ lines.filter(s=>s.startsWith('| Images ')).join('')==='| Images | One at a time, at least 45 seconds apart |' &&
+ lines.some(s=>s.startsWith('Beyond the limit you get **402 Payment Required**, with a `Retry-After` header')) &&
+ lines.some(s=>s.includes('[Terms of Service](https://pollinations.ai/terms)'));
+}
+async function request(url,limit,accept){
+ const gate=new AbortController(),abort=()=>gate.abort(),signal=job.signal;
+ signal.throwIfAborted();signal.addEventListener('abort',abort);
+ const timer=setTimeout(abort,90000);
+ try{
+  const r=await fetch(url,{redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:gate.signal,headers:{Accept:accept}});
+  if(r.status===402||r.status===429){
+   const retry=r.headers.get('Retry-After')||'';
+   const delay=/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();
+   defer(Math.max(46000,Number.isFinite(delay)?delay:60000));
+   throw Error('quota');
+  }
+  if(r.status!==200||r.headers.get('content-type')?.split(';')[0]!==accept)throw Error('response');
+  const reader=r.body.getReader(),parts=[];let n=0;
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   n+=value.length;if(n>limit)throw Error('size');parts.push(value);
+  }
+  return new Blob(parts,{type:accept});
+ }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);gate.abort()}
+}
+async function verify(blob){
+ const data=new Uint8Array(await blob.arrayBuffer());
+ if(data[0]!==255||data[1]!==216||data.at(-2)!==255||data.at(-1)!==217)throw Error('jpeg');
+ let valid=false;
+ for(let p=2;p+9<data.length;){
+  if(data[p++]!==255)break;
+  const marker=data[p++],len=data[p]*256+data[p+1];
+  if(len<2||p+len>data.length||marker===218)break;
+  if(marker===192||marker===194){
+   valid=data[p+3]===2&&data[p+4]===0&&data[p+5]===2&&data[p+6]===0;break;
+  }
+  p+=len;
+ }
+ if(!valid)throw Error('size');
+ const img=await createImageBitmap(blob);
+ try{
+  if(img.width!==512||img.height!==512)throw Error('size');
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+  const g=canvas.getContext('2d');g.drawImage(img,0,0);
+  const probe=document.createElement('canvas');probe.width=probe.height=32;
+  const c=probe.getContext('2d');c.drawImage(canvas,0,0,32,32);
+  const pixels=c.getImageData(0,0,32,32).data;
+  for(const prior of images){
+   let difference=0;
+   for(let i=0;i<pixels.length;i++)if(i%4!==3)difference+=Math.abs(pixels[i]-prior.pixels[i]);
+   if(difference<=4*32*32*3)throw Error('duplicate');
+  }
+  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  if(!png)throw Error('png');
+  return {pixels,png};
+ }finally{img.close()}
+}
+async function generate(){
+ const approved=scenes[pick.selectedIndex];
+ if(!approved||approved!==$('#prompt').textContent)throw Error('selection');
+ while(images.length<3){
+  while(deadline()>Date.now()){
+   job.signal.throwIfAborted();
+   info.textContent='اكتملت '+images.length+' من ٣. انتظار الحصة '+Math.ceil((deadline()-Date.now())/1000)+' ثانية.';
+   await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  info.textContent='فحص وثائق الخدمة قبل إرسال الوصف…';
+  if(!reviewed(await (await request(docs,65536,'text/plain')).text()))throw Error('terms');
+  job.signal.throwIfAborted();
+  if(deadline()>Date.now())continue;
+  defer(46000);
+  const seed=crypto.getRandomValues(new Uint32Array(1))[0]>>>4;
+  const url='https://image.pollinations.ai/prompt/'+encodeURIComponent(approved)+'?width=512&height=512&seed='+seed+'&safe=true';
+  info.textContent='جاري توليد الصورة '+(images.length+1)+' من ٣…';
+  const {pixels,png}=await verify(await request(url,4194304,'image/jpeg'));
+  job.signal.throwIfAborted();
+  const item={pixels,url:URL.createObjectURL(png)};images.push(item);
+  const box=document.createElement('article'),img=new Image(),a=document.createElement('a');
+  img.src=a.href=item.url;img.alt=pick.selectedOptions[0].textContent;
+  a.download='scene-'+images.length+'.png';a.textContent='حفظ الصورة '+images.length;
+  box.append(img,a);gallery.append(box);
+ }
+ info.textContent='اكتملت ثلاث صور مختلفة. احفظها قبل إغلاق الصفحة.';
+}
+run.onclick=async()=>{
+ if(job||!consent.checked)return;
+ job=new AbortController();run.disabled=pick.disabled=consent.disabled=true;stop.disabled=false;
+ try{
+  if(navigator.locks)await navigator.locks.request(key,{ifAvailable:true},lock=>{if(!lock)throw Error('busy');return generate()});
+  else await generate();
+ }catch(e){
+  info.textContent=job.signal.aborted?'توقف التوليد. يمكنك حفظ النتائج المكتملة.':
+   ({terms:'تغيّرت وثائق الخدمة. لم يُرسل الوصف.',quota:'توقفت الخدمة عند حد الحصة. انتظر قبل المتابعة.',duplicate:'رُفضت صورة مكررة. يمكنك المتابعة لاحقاً.',busy:'هناك طلب آخر قيد التنفيذ.'})[e.message]||'تعذر التحقق من الخدمة أو الصورة. قد يمنع المتصفح الاتصال الخارجي.';
+ }finally{
+  job=null;consent.checked=false;pick.disabled=false;consent.disabled=images.length===3;stop.disabled=true;
+  run.textContent=images.length?'متابعة الصور المتبقية':'إنشاء ثلاث صور';
+ }
+};
+</script></html>

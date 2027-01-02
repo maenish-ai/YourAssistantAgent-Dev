@@ -12,7 +12,7 @@ using System.Linq;
 
 [assembly:System.Reflection.AssemblyVersion("0.3.0.1")]
 partial class Device : Form {
-    const string Help="جرّب «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    const string Help="جرّب «ثلاث صور عن البحر» أو «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
     readonly TextBox output=new TextBox {Multiline=true,ReadOnly=true,Text=Help,BackColor=Color.White,ScrollBars=ScrollBars.Vertical};
     readonly string notes=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishDevice","notes.dat");
@@ -179,6 +179,22 @@ partial class Device : Form {
         if(!Regex.IsMatch(recipe,@"\A[12][ء-غف-ي٠-٩0-9 ]{1,40}\z")||recipe.Substring(1).Trim()=="")return "";
         return "برنامج محل هواتف"+(upgrade||recipe[0]=='2'?" بالأقساط":"")+" باسم "+recipe.Substring(1);
     }
+    static int SceneIndex(string request){
+        string q=Fold(request);
+        if(!Regex.IsMatch(q,@"^(ثلاث|ثلاثة|٣|3) صور( |$)"))return -1;
+        string[] terms={"قارب|شراع","منار","جبال|جبل|ثلج","غاب|اشجار","حديق|زهور|ورد","صحراء|كثبان"};
+        for(int i=0;i<terms.Length;i++)if(Regex.IsMatch(q,terms[i]))return i+1;
+        return 0;
+    }
+    void Images(int scene){
+        if(MessageBox.Show(this,"حفظ صفحة محلية لاختيار مشهد عام من سبعة مشاهد؟ لن يُنسخ نص الطلب. التوليد الخارجي يتطلب موافقة إضافية في المتصفح.",
+            "ثلاث صور",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+        using(var reader=new StreamReader(typeof(Device).Assembly.GetManifestResourceStream("images.html"),Encoding.UTF8)){
+            var page=reader.ReadToEnd().Replace("SCENE_INDEX",scene.ToString(CultureInfo.InvariantCulture));
+            if(Save("images.html",Encoding.UTF8.GetBytes(page),true))
+                output.Text="افتح الصفحة واختر المشهد الأقرب لطلبك ثم راجع الوصف قبل الإرسال.";
+        }
+    }
     static string toolTopic(string request){
         string q=Fold(request);
         if(q.StartsWith("افتح ادوات "))q=q.Substring(5);
@@ -308,6 +324,7 @@ partial class Device : Form {
             if(Fold(s).StartsWith("افتح ادوات "))OfferTopic(topic);
             return;
         }
+        int scene=SceneIndex(s);if(scene>=0){Images(scene);return;}
         if(handleSkill(s))return;
         string project=Path.Combine(Path.GetDirectoryName(notes),"last-project.dat");
         if(Regex.IsMatch(s,@"^[اإ]نس[َ]? [آا]خر مشروع$")){
@@ -529,6 +546,8 @@ partial class Device : Form {
                     if(topicUrl(toolTopic("افتح أدوات الصور طلب خاص"))!="https://github.com/topics/text-to-image"||
                         topicUrl("../")!=""||toolTopic("تذكر أدوات الفيديو")!="")return 15;
                 }
+                if(SceneIndex("ثلاث صور عن قارب")!=1||SceneIndex("تذكر ثلاث صور")!=-1||
+                    typeof(Device).Assembly.GetManifestResourceStream("images.html")==null)return 18;
                 string html=Encoding.UTF8.GetString(AdEditor("عنوان|عرض|</script><script>bad()"));
                 if(html.Contains("bad()")||html.Contains("LINES64")||html.Contains("WIND64")||
                     !html.Contains("Mp4Muxer")||html.Length<300000)return 16;
