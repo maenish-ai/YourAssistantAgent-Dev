@@ -23,6 +23,9 @@ public class DeviceTest {
         }
     }
     @Test public void phoneProject() throws Exception {
+        assertEquals("برنامج محل هواتف بالأقساط باسم النور",DeviceActivity.restoreProject("1النور",true));
+        assertEquals(DeviceActivity.restoreProject("1النور",true),DeviceActivity.restoreProject("2النور",false));
+        assertEquals("",DeviceActivity.restoreProject("1<bad>",false));
         android.content.res.AssetManager assets=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets();
         for(boolean payments:new boolean[]{false,true}){
             byte[] bytes=DeviceActivity.projectZip(assets,"متجر النور",true,payments);
@@ -59,9 +62,15 @@ public class DeviceTest {
                 a.input.setText("تذكر شراء القهوة");
                 a.execute();
                 assertTrue(a.memory.contains("list"));
+                a.memory.edit().putString("project","1النور").apply();
+                a.pending=new byte[]{1};a.pendingRecipe="2النور";
+                a.onActivityResult(1,android.app.Activity.RESULT_CANCELED,null);
+                assertNull(a.pending);assertNull(a.pendingRecipe);
             });
             app.recreate();
             app.onActivity(a->{
+                a.input.setText("آخر مشروع");a.execute();
+                assertEquals("برنامج محل هواتف باسم النور",a.output.getText().toString());
                 a.input.setText("ملاحظاتي");
                 a.execute();
                 assertTrue(a.output.getText().toString().contains("شراء القهوة"));

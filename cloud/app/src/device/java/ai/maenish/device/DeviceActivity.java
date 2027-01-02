@@ -19,6 +19,8 @@ public final class DeviceActivity extends Activity {
     TextView output;
     SharedPreferences memory;
     byte[] pending;
+    String pendingRecipe;
+    static final java.util.concurrent.atomic.AtomicLong generation=new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.ExecutorService saves=java.util.concurrent.Executors.newSingleThreadExecutor();
     @Override protected void onDestroy(){
         saves.shutdown();
@@ -69,10 +71,10 @@ public final class DeviceActivity extends Activity {
         });
         button("مسح الملاحظات",()->new AlertDialog.Builder(this).setMessage("حذف الملاحظات المحفوظة على الجهاز؟")
             .setNegativeButton("إلغاء",null).setPositiveButton("حذف",(d,i)->{
-                memory.edit().clear().apply();output.setText("تم المسح");input.setText("");
+                memory.edit().remove("list").apply();output.setText("تم المسح");input.setText("");
             }).show());
     }
-    static final String help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لمحل هواتف باسم النور».";
+    static final String help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
     static final class Arithmetic {
         final String source;
@@ -151,8 +153,27 @@ public final class DeviceActivity extends Activity {
         }
         return count==0?"لم أجد ملاحظة مطابقة":result.toString().trim();
     }
+    static String restoreProject(String recipe,boolean upgrade){
+        if(!recipe.matches("[12][ء-غف-ي٠-٩0-9 ]{1,40}")||recipe.substring(1).trim().isEmpty())return "";
+        return "برنامج محل هواتف"+(upgrade||recipe.charAt(0)=='2'?" بالأقساط":"")+" باسم "+recipe.substring(1);
+    }
     void execute(){
         String s=text();
+        if(s.matches("[اإ]نس[َ]? [آا]خر مشروع")){
+            new AlertDialog.Builder(this).setMessage("مسح وصف المشروع فقط وإبقاء الملفات؟")
+                .setNegativeButton("إلغاء",null).setPositiveButton("مسح",(d,i)->{
+                    generation.incrementAndGet();
+                    memory.edit().remove("project").apply();
+                    output.setText("مُسح وصف المشروع");
+                }).show();
+            return;
+        }
+        if(s.matches("(?:كرر |[أا]ضف [أا]قساط ل)?[آا]خر مشروع")){
+            boolean show=s.startsWith("آخر")||s.startsWith("اخر");
+            s=restoreProject(memory.getString("project",""),s.contains("قساط"));
+            if(s.isEmpty()){output.setText("لا يوجد مشروع محفوظ");return;}
+            if(show){output.setText(s);return;}
+        }
         String expr=s.replaceFirst("(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
         if(!expr.equals(s))output.setText(calc(expr.replaceFirst("[؟?]$","").trim()));
         else if(s.startsWith("تذكر ")||s.startsWith("احفظ ")){
@@ -177,9 +198,9 @@ public final class DeviceActivity extends Activity {
             if(!shop.matches("[ء-غف-ي٠-٩0-9 ]{1,40}")){output.setText("اكتب اسم المتجر بالعربية حتى ٤٠ حرفاً");return;}
             new AlertDialog.Builder(this).setTitle(shop)
                 .setMessage("إنشاء مشروع محلي للمخزون والمبيعات والفواتير والديون والتقارير"+(payments?" والأقساط":"")+
-                ". فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.")
+                ". سنحفظ اسم المتجر والإصدار محلياً بعد التحقق. فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.")
                 .setNegativeButton("إلغاء",null).setPositiveButton("إنشاء ZIP",(dialog,i)->{
-                    try{save(payments?"phones-v2.zip":"phones-v1.zip","application/zip",projectZip(getAssets(),shop,true,payments));}
+                    try{save(payments?"phones-v2.zip":"phones-v1.zip","application/zip",projectZip(getAssets(),shop,true,payments),(payments?"2":"1")+shop);}
                     catch(IOException e){notifySave("تعذر تجهيز المشروع");}
                 }).show();
             return;
@@ -230,10 +251,14 @@ public final class DeviceActivity extends Activity {
         save("poster.png","image/png",out.toByteArray());
     }
     void save(String name,String type,byte[] data){
+        save(name,type,data,null);
+    }
+    void save(String name,String type,byte[] data,String recipe){
+        pendingRecipe=recipe;
         pending=data;
         try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(type)
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),1);}
-        catch(ActivityNotFoundException e){pending=null;Toast.makeText(this,"تعذّر فتح منتقي الملفات",Toast.LENGTH_LONG).show();}
+        catch(ActivityNotFoundException e){pending=null;pendingRecipe=null;Toast.makeText(this,"تعذّر فتح منتقي الملفات",Toast.LENGTH_LONG).show();}
     }
     static String decodeNotes(InputStream in)throws IOException{
         if(in==null)throw new IOException();
@@ -285,19 +310,25 @@ public final class DeviceActivity extends Activity {
             return;
         }
         byte[] bytes=pending;pending=null;
+        String recipe=pendingRecipe;pendingRecipe=null;
         if(code!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri uri=data.getData();
         if(bytes==null || !"content".equals(uri.getScheme())){
             notifySave("أعد اختيار الملف للحفظ");return;
         }
+        long token=recipe==null?0:generation.incrementAndGet();
         saves.execute(()->{
             try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")){
                 if(stream==null)throw new IOException();
                 stream.write(bytes);
             }catch(Exception e){notifySave("تعذر الحفظ، أعد المحاولة");return;}
             try(InputStream stream=getContentResolver().openInputStream(uri)){
-                notifySave(Attachment.matches(stream,bytes)?"تم الحفظ والتحقق من الملف":"لم تتطابق النسخة المحفوظة، اختر وجهة أخرى");
-            }catch(Exception e){notifySave("اكتملت الكتابة وتعذرت إعادة القراءة للتحقق");}
+                if(!Attachment.matches(stream,bytes)){notifySave("لم تتطابق النسخة المحفوظة، اختر وجهة أخرى");return;}
+            }catch(Exception e){notifySave("اكتملت الكتابة وتعذرت إعادة القراءة للتحقق");return;}
+            runOnUiThread(()->{
+                if(recipe!=null&&generation.get()==token)memory.edit().putString("project",recipe).apply();
+                notifySave("تم الحفظ والتحقق من الملف");
+            });
         });
     }
 }

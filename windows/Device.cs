@@ -12,7 +12,7 @@ using System.Linq;
 
 [assembly:System.Reflection.AssemblyVersion("0.3.0.1")]
 class Device : Form {
-    const string Help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لمحل هواتف باسم النور».";
+    const string Help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
     readonly TextBox output=new TextBox {Multiline=true,ReadOnly=true,Text=Help,BackColor=Color.White,ScrollBars=ScrollBars.Vertical};
     readonly string notes=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishDevice","notes.dat");
@@ -47,11 +47,13 @@ class Device : Form {
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
         panel.Controls.Add(a,0,0);panel.Controls.Add(b,1,0);grid.Controls.Add(panel,0,row);
     }
-    string ReadNotes(){
+    string ReadNotes(){return ReadPrivate(notes);}
+    static string ReadPrivate(string notes){
         return File.Exists(notes)?Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(notes),null,DataProtectionScope.CurrentUser)):"";
     }
     void ShowNotes(){string s=ReadNotes();output.Text=s==""?"لا توجد ملاحظات":s;}
-    void WriteNotes(string all){
+    void WriteNotes(string all){WritePrivate(notes,all);}
+    static void WritePrivate(string notes,string all){
             Directory.CreateDirectory(Path.GetDirectoryName(notes));
             string temp=notes+Guid.NewGuid().ToString("N");
             try{
@@ -111,8 +113,26 @@ class Device : Form {
         }).Select(x=>x.Trim()).Take(30).ToArray();
         return hits.Length==0?"لم أجد ملاحظة مطابقة":String.Join(Environment.NewLine,hits);
     }
+    static string RestoreProject(string recipe,bool upgrade){
+        if(!Regex.IsMatch(recipe,@"\A[12][ء-غف-ي٠-٩0-9 ]{1,40}\z")||recipe.Substring(1).Trim()=="")return "";
+        return "برنامج محل هواتف"+(upgrade||recipe[0]=='2'?" بالأقساط":"")+" باسم "+recipe.Substring(1);
+    }
     void Execute(){
         string s=prompt.Text.Trim();
+        string project=Path.Combine(Path.GetDirectoryName(notes),"last-project.dat");
+        if(Regex.IsMatch(s,@"^[اإ]نس[َ]? [آا]خر مشروع$")){
+            if(MessageBox.Show(this,"مسح وصف المشروع فقط وإبقاء الملفات؟","آخر مشروع",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK){
+                if(File.Exists(project))File.Delete(project);
+                output.Text="مُسح وصف المشروع";
+            }
+            return;
+        }
+        if(Regex.IsMatch(s,@"^(?:كرر |[أا]ضف [أا]قساط ل)?[آا]خر مشروع$")){
+            bool show=s.StartsWith("آخر")||s.StartsWith("اخر");
+            s=RestoreProject(ReadPrivate(project),s.Contains("قساط"));
+            if(s==""){output.Text="لا يوجد مشروع محفوظ";return;}
+            if(show){output.Text=s;return;}
+        }
         string expr=Regex.Replace(s,@"(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
         if(expr!=s)output.Text=Calc(Regex.Replace(expr,"[؟?]$","").Trim());
         else if(s.StartsWith("قائمة "))output.Text=String.Join(Environment.NewLine,Regex.Split(s.Substring(6),"[،,;؛\\n]").Where(x=>x.Trim()!="").Select(x=>"☐ "+x.Trim()));
@@ -133,9 +153,14 @@ class Device : Form {
             }
             bool payments=Regex.IsMatch(parts[0],"[أا]قساط");
             if(MessageBox.Show(this,"إنشاء مشروع محلي للمخزون والمبيعات والفواتير والديون والتقارير"+(payments?" والأقساط":"")+
-                ". فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.",
+                ". سنحفظ اسم المتجر والإصدار محلياً بعد التحقق. فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.",
                 shop,MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK)
-                Save(payments?"phones-v2.zip":"phones-v1.zip",InvoiceZip(shop,true,payments));
+                {
+                    if(Save(payments?"phones-v2.zip":"phones-v1.zip",InvoiceZip(shop,true,payments),true)){
+                        try{WritePrivate(project,(payments?"2":"1")+shop);output.Text="تم التحقق وحفظ وصف آخر مشروع";}
+                        catch(Exception){output.Text="تم التحقق من الملف وتعذر حفظ وصف المشروع";}
+                    }
+                }
             return;
         }
         else output.Text=Help;
@@ -208,14 +233,16 @@ class Device : Form {
         }
         return saved.ReadByte()==-1;
     }
-    void Save(string name,byte[] bytes){
+    bool Save(string name,byte[] bytes,bool fresh=false){
         using(var picker=new SaveFileDialog{FileName=name,Filter="File (*"+Path.GetExtension(name)+")|*"+Path.GetExtension(name)}){
-            if(picker.ShowDialog(this)!=DialogResult.OK)return;
-            File.WriteAllBytes(picker.FileName,bytes);
+            if(picker.ShowDialog(this)!=DialogResult.OK)return false;
+            if(fresh&&File.Exists(picker.FileName)){output.Text="اختر اسماً جديداً لحماية النسخة السابقة";return false;}
+            using(var file=new FileStream(picker.FileName,fresh?FileMode.CreateNew:FileMode.Create,FileAccess.Write))
+                file.Write(bytes,0,bytes.Length);
             using(var saved=File.OpenRead(picker.FileName)){
                 if(!Matches(saved,bytes))throw new IOException();
             }
-            MessageBox.Show("تم الحفظ والتحقق من الملف");
+            MessageBox.Show("تم الحفظ والتحقق من الملف");return true;
         }
     }
     void Invoice(string shop){
@@ -280,6 +307,8 @@ class Device : Form {
                     try{using(var invalid=new MemoryStream(bad))DecodeNotes(invalid);return 7;}
                     catch(InvalidDataException){}catch(DecoderFallbackException){}
                 }
+                if(RestoreProject("1النور",true)!="برنامج محل هواتف بالأقساط باسم النور"||
+                    RestoreProject("2النور",false)!=RestoreProject("1النور",true)||RestoreProject("1<bad>",false)!="")return 10;
                 if(FindNotes("شراء هاتف أحمد\nشراء شاحن","احمد هاتف")!="شراء هاتف أحمد")return 9;
                 byte[] sample={1,2,3};
                 using(var exact=new MemoryStream(sample))
