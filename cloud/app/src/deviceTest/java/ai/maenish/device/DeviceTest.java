@@ -31,6 +31,14 @@ public class DeviceTest {
         assertEquals(DeviceActivity.restoreProject("1النور",true),DeviceActivity.restoreProject("2النور",false));
         assertEquals("",DeviceActivity.restoreProject("1<bad>",false));
         android.content.res.AssetManager assets=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets();
+        try(java.io.InputStream stream=assets.open("tools.tsv")){
+            String table=DeviceActivity.decodeNotes(stream);
+            for(String topic:new String[]{"text-to-image","video-editing","code-generation"})
+                assertTrue(DeviceActivity.toolReport(topic,table).contains("رخصة الكود"));
+            assertEquals("https://github.com/topics/text-to-image",DeviceActivity.topicUrl(DeviceActivity.toolTopic("افتح أدوات الصور طلب خاص")));
+            assertEquals("",DeviceActivity.topicUrl("../"));
+            assertEquals("",DeviceActivity.toolTopic("تذكر أدوات الفيديو"));
+        }
         for(boolean payments:new boolean[]{false,true}){
             byte[] bytes=DeviceActivity.projectZip(assets,"متجر النور",true,payments);
             try(java.util.zip.ZipInputStream archive=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes))){

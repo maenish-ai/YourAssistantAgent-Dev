@@ -12,7 +12,7 @@ using System.Linq;
 
 [assembly:System.Reflection.AssemblyVersion("0.3.0.1")]
 class Device : Form {
-    const string Help="اكتب «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    const string Help="اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
     readonly TextBox output=new TextBox {Multiline=true,ReadOnly=true,Text=Help,BackColor=Color.White,ScrollBars=ScrollBars.Vertical};
     readonly string notes=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishDevice","notes.dat");
@@ -179,6 +179,48 @@ class Device : Form {
         if(!Regex.IsMatch(recipe,@"\A[12][ء-غف-ي٠-٩0-9 ]{1,40}\z")||recipe.Substring(1).Trim()=="")return "";
         return "برنامج محل هواتف"+(upgrade||recipe[0]=='2'?" بالأقساط":"")+" باسم "+recipe.Substring(1);
     }
+    static string toolTopic(string request){
+        string q=Fold(request);
+        if(q.StartsWith("افتح ادوات "))q=q.Substring(5);
+        if(!(q=="ادوات"||q.StartsWith("ادوات ")||q.StartsWith("ابحث عن ادوات ")||q.StartsWith("قارن ادوات ")))return "";
+        if(q.Contains("فيديو")||q.Contains("مونتاج"))return "video-editing";
+        if(q.Contains("صور")||q.Contains("رسم"))return "text-to-image";
+        if(q.Contains("برمج")||q.Contains("برامج")||q.Contains("كود"))return "code-generation";
+        return "help";
+    }
+    static string topicUrl(string topic){
+        return topic=="video-editing"||topic=="code-generation"||topic=="text-to-image"?
+            "https://github.com/topics/"+topic:"";
+    }
+    void OfferTopic(string topic){
+        string url=topicUrl(topic);
+        if(url==""||MessageBox.Show(this,"فتح صفحة عامة في المتصفح؟ سيرى GitHub الفئة وعنوان الاتصال دون نص طلبك.\n"+url,
+            "بحث خارجي اختياري",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+        try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
+        catch(Exception){MessageBox.Show(this,"تعذر فتح المتصفح");}
+    }
+    static string toolReport(string topic,string table){
+        string local;
+        if(topic=="text-to-image")local="قالب إعلان PNG. جرّب «إعلان متجر النور | خصم اليوم | اتصل الآن». توليد مشهد جديد غير متاح محلياً.";
+        else if(topic=="video-editing")local="يمكن إعداد ملصق ثابت. تصدير MP4 غير متاح في هذه النسخة المحلية.";
+        else if(topic=="code-generation")local="جرّب «برنامج محل هواتف باسم النور» لإنشاء قالب ZIP محلي دون إرسال بيانات.";
+        else return "جرّب «أدوات الصور» أو «أدوات الفيديو» أو «أدوات البرمجة».";
+        string report="على الجهاز\n"+local;
+        string date="",matches="";
+        foreach(string row in table.Split('\n')){
+            string[] fields=row.TrimEnd('\r').Split('\t');
+            if(fields.Length!=4||!(fields[0]==topic)||!Regex.IsMatch(row.TrimEnd('\r'),@"\A[a-z-]+\t[0-9]{4}-[0-9]{2}-[0-9]{2}\t[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\t[A-Za-z0-9.+-]+\z"))continue;
+            date=fields[1];
+            matches+="\n\nhttps://github.com/"+fields[2]+"\nرخصة الكود حسب GitHub  "+
+                (fields[3]=="NOASSERTION"?"غير معروفة":fields[3])+"  •  "+date;
+        }
+        if(matches.Length==0)return report+"\nتعذّر قراءة دليل البدائل. لم يُرسل شيء.";
+        if(topic=="text-to-image")report+="\n\nPollinations Classic • تطابقت وثائق الحصة في "+date+
+            "\nطلب صورة عام واحد كل ٤٥ ثانية على الأقل دون حساب ضمن الحصة. قد يُنشر الوصف والصورة. الحصة المتبقية ورخصة المخرجات غير معروفتين. لا إرسال تلقائياً."+
+            "\nhttps://github.com/pollinations/pollinations/blob/master/APIDOCS.md\nhttps://pollinations.ai/terms\nhttps://pollinations.ai/privacy";
+        return report+"\n\nمشاريع مرشحة للمراجعة فقط\nتكلفة الخدمة والحصة وشروط الأتمتة والخصوصية والتوافق مع ٤ جيجابايت غير مؤكدة لكل مشروع."+matches+
+            "\n\nالجهاز المقترن غير متاح. لم يُثبّت أي برنامج. للبحث الخارجي اكتب «افتح أدوات» ثم الفئة وراجع الرابط قبل الموافقة.";
+    }
     static string skillStep(string step,string previous){
         if(step.StartsWith("احسب ")){
             string expression=step.Substring(5).Trim().Replace("الناتج",previous);
@@ -259,6 +301,13 @@ class Device : Form {
     void ShowSkill(string text){output.Text=text.Replace("\n",Environment.NewLine);}
     void Execute(){
         string s=prompt.Text.Trim();
+        string topic=toolTopic(s);
+        if(topic!=""){
+            using(var reader=new StreamReader(typeof(Device).Assembly.GetManifestResourceStream("tools.tsv"),Encoding.UTF8))
+                output.Text=toolReport(topic,reader.ReadToEnd()).Replace("\n",Environment.NewLine);
+            if(Fold(s).StartsWith("افتح ادوات "))OfferTopic(topic);
+            return;
+        }
         if(handleSkill(s))return;
         string project=Path.Combine(Path.GetDirectoryName(notes),"last-project.dat");
         if(Regex.IsMatch(s,@"^[اإ]نس[َ]? [آا]خر مشروع$")){
@@ -448,6 +497,13 @@ class Device : Form {
                 foreach(var bad in new[]{new byte[240001],new byte[0],new byte[]{65,0,66},new byte[]{195,40}}){
                     try{using(var invalid=new MemoryStream(bad))DecodeNotes(invalid);return 7;}
                     catch(InvalidDataException){}catch(DecoderFallbackException){}
+                }
+                using(var catalog=new StreamReader(typeof(Device).Assembly.GetManifestResourceStream("tools.tsv"),Encoding.UTF8)){
+                    string table=catalog.ReadToEnd();
+                    foreach(string topic in new[]{"text-to-image","video-editing","code-generation"})
+                        if(!toolReport(topic,table).Contains("رخصة الكود"))return 14;
+                    if(topicUrl(toolTopic("افتح أدوات الصور طلب خاص"))!="https://github.com/topics/text-to-image"||
+                        topicUrl("../")!=""||toolTopic("تذكر أدوات الفيديو")!="")return 15;
                 }
                 const string plan="احسب ٣٠٠ - ٥٠؛ احسب الناتج × ٢؛ قائمة توفير الناتج، مراجعة";
                 if(!skillResult(plan,1).EndsWith("250")||!skillResult(plan,2).EndsWith("500")||

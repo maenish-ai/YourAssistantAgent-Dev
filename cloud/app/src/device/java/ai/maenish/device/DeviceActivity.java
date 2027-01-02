@@ -117,8 +117,53 @@ public final class DeviceActivity extends Activity {
                 memory.edit().remove("list").apply();output.setText("تم المسح");input.setText("");
             }).show());
     }
-    static final String help="اكتب «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    static final String help="اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
+    static String toolTopic(String request){
+        String q=fold(request);
+        if(q.startsWith("افتح ادوات "))q=q.substring(5);
+        if(!(q.equals("ادوات")||q.startsWith("ادوات ")||q.startsWith("ابحث عن ادوات ")||q.startsWith("قارن ادوات ")))return "";
+        if(q.contains("فيديو")||q.contains("مونتاج"))return "video-editing";
+        if(q.contains("صور")||q.contains("رسم"))return "text-to-image";
+        if(q.contains("برمج")||q.contains("برامج")||q.contains("كود"))return "code-generation";
+        return "help";
+    }
+    static String topicUrl(String topic){
+        return topic.equals("video-editing")||topic.equals("code-generation")||topic.equals("text-to-image")?
+            "https://github.com/topics/"+topic:"";
+    }
+    void offerTopic(String topic){
+        String url=topicUrl(topic);
+        if(url.isEmpty())return;
+        new AlertDialog.Builder(this).setTitle("بحث خارجي اختياري")
+            .setMessage("فتح صفحة عامة في المتصفح؟ سيرى GitHub الفئة وعنوان الاتصال دون نص طلبك.\n"+url)
+            .setNegativeButton("إلغاء",null).setPositiveButton("فتح",(d,i)->{
+                try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}
+                catch(ActivityNotFoundException|SecurityException unavailable){notifySave("تعذر فتح المتصفح");}
+            }).show();
+    }
+    static String toolReport(String topic,String table){
+        String local;
+        if(topic.equals("text-to-image"))local="قالب إعلان PNG. جرّب «إعلان متجر النور | خصم اليوم | اتصل الآن». توليد مشهد جديد غير متاح محلياً.";
+        else if(topic.equals("video-editing"))local="يمكن إعداد ملصق ثابت. تصدير MP4 غير متاح في هذه النسخة المحلية.";
+        else if(topic.equals("code-generation"))local="جرّب «برنامج محل هواتف باسم النور» لإنشاء قالب ZIP محلي دون إرسال بيانات.";
+        else return "جرّب «أدوات الصور» أو «أدوات الفيديو» أو «أدوات البرمجة».";
+        String report="على الجهاز\n"+local;
+        String date="",matches="";
+        for(String row:table.split("\\r?\\n")){
+            String[] fields=row.split("\\t",-1);
+            if(fields.length!=4||!fields[0].equals(topic)||!row.matches("[a-z-]+\\t[0-9]{4}-[0-9]{2}-[0-9]{2}\\t[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\t[A-Za-z0-9.+-]+"))continue;
+            date=fields[1];
+            matches+="\n\nhttps://github.com/"+fields[2]+"\nرخصة الكود حسب GitHub  "+
+                (fields[3].equals("NOASSERTION")?"غير معروفة":fields[3])+"  •  "+date;
+        }
+        if(matches.length()==0)return report+"\nتعذّر قراءة دليل البدائل. لم يُرسل شيء.";
+        if(topic.equals("text-to-image"))report+="\n\nPollinations Classic • تطابقت وثائق الحصة في "+date+
+            "\nطلب صورة عام واحد كل ٤٥ ثانية على الأقل دون حساب ضمن الحصة. قد يُنشر الوصف والصورة. الحصة المتبقية ورخصة المخرجات غير معروفتين. لا إرسال تلقائياً."+
+            "\nhttps://github.com/pollinations/pollinations/blob/master/APIDOCS.md\nhttps://pollinations.ai/terms\nhttps://pollinations.ai/privacy";
+        return report+"\n\nمشاريع مرشحة للمراجعة فقط\nتكلفة الخدمة والحصة وشروط الأتمتة والخصوصية والتوافق مع ٤ جيجابايت غير مؤكدة لكل مشروع."+matches+
+            "\n\nالجهاز المقترن غير متاح. لم يُثبّت أي برنامج. للبحث الخارجي اكتب «افتح أدوات» ثم الفئة وراجع الرابط قبل الموافقة.";
+    }
     static String skillStep(String step,String previous){
         if(step.startsWith("احسب ")){
             String expression=step.substring(5).trim().replace("الناتج",previous);
@@ -278,6 +323,14 @@ public final class DeviceActivity extends Activity {
     }
     void execute(){
         String s=text();
+        String topic=toolTopic(s);
+        if(!topic.isEmpty()){
+            try(InputStream stream=getAssets().open("tools.tsv")){
+                output.setText(toolReport(topic,decodeNotes(stream)));
+                if(fold(s).startsWith("افتح ادوات "))offerTopic(topic);
+            }catch(IOException e){output.setText("تعذّر فتح دليل الأدوات");}
+            return;
+        }
         if(handleSkill(s))return;
         if(s.matches("[اإ]نس[َ]? [آا]خر مشروع")){
             new AlertDialog.Builder(this).setMessage("مسح وصف المشروع فقط وإبقاء الملفات؟")
