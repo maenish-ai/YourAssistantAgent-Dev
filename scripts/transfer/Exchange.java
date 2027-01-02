@@ -9,6 +9,15 @@ public class Exchange {
         byte[] data=new byte[LocalTransfer.MAX];
         for(int i=0;i<data.length;i++)data[i]=(byte)(i%251);
         if(args.length==0){
+            try(OutputStream actions=new FileOutputStream("actions.frame")){
+                for(int id=1;id<=4;id++)actions.write(LocalTransfer.action(id,id==4?"مسودة ١٢٣":""));
+            }
+            for(String bad:new String[]{"","  ","a\nb","a\u202eb",new String(new char[301]).replace('\0','x')}){
+                try{LocalTransfer.action(4,bad);throw new AssertionError();}catch(IOException expected){}
+            }
+            for(int id:new int[]{0,1,2,3,5,255}){
+                try{LocalTransfer.action(id,"ignored");throw new AssertionError();}catch(IOException expected){}
+            }
             try(OutputStream out=new FileOutputStream("java.frame")){
                 LocalTransfer.send(out,new LocalTransfer.FileData(2,data));
             }

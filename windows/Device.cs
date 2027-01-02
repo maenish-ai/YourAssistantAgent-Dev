@@ -12,7 +12,7 @@ using System.Linq;
 
 [assembly:System.Reflection.AssemblyVersion("0.3.0.1")]
 partial class Device : Form {
-    const string Help="جرّب «ثلاث صور عن البحر» أو «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    const string Help="للمراجعة اكتب «سجل الجلسات». جرّب «ثلاث صور عن البحر» أو «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
     readonly TextBox output=new TextBox {Multiline=true,ReadOnly=true,Text=Help,BackColor=Color.White,ScrollBars=ScrollBars.Vertical};
     readonly string notes=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishDevice","notes.dat");
@@ -63,7 +63,7 @@ partial class Device : Form {
             grid.RowStyles.Add(height==0?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.Absolute,height));
         grid.Controls.Add(new Label {Text="مساعدي المحلي   •   على هذا الجهاز فقط",Dock=DockStyle.Fill,Font=new Font("Segoe UI",16,FontStyle.Bold)},0,0);
         prompt.Dock=output.Dock=DockStyle.Fill;
-        grid.Controls.Add(prompt,0,1);AddPair(grid,2,ActionButton("نفّذ على الجهاز",Execute),ActionButton("نقل بلوتوث",TransferDialog));grid.Controls.Add(output,0,3);
+        grid.Controls.Add(prompt,0,1);AddPair(grid,2,ActionButton("نفّذ على الجهاز",Execute),ActionButton("بلوتوث • ملفات وطلبات",TransferDialog));grid.Controls.Add(output,0,3);
         FormClosing+=delegate{StopReading();};
         AddPair(grid,7,ActionButton("قراءة النتيجة أو التحديد",ReadReply),ActionButton("إيقاف الصوت",StopReading));
         AddPair(grid,4,ActionButton("عرض وتعديل الملاحظات",EditNotes),ActionButton("حفظ النتيجة TXT",delegate{Save("assistant.txt",Encoding.UTF8.GetBytes(output.Text));}));
@@ -345,6 +345,7 @@ partial class Device : Form {
     void ShowSkill(string text){output.Text=text.Replace("\n",Environment.NewLine);}
     void Execute(){
         string s=prompt.Text.Trim();
+        if(s=="سجل الجلسات"){output.Text=sessionLog.Count==0?"السجل فارغ":String.Join(Environment.NewLine,sessionLog);return;}
         string topic=toolTopic(s);
         if(topic!=""){
             using(var reader=new StreamReader(typeof(Device).Assembly.GetManifestResourceStream("tools.tsv"),Encoding.UTF8))

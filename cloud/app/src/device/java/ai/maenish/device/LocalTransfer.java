@@ -18,6 +18,17 @@ final class LocalTransfer {
     static boolean allowed(String expected,String actual,boolean bonded,boolean active){
         return active&&bonded&&expected!=null&&!expected.isEmpty()&&expected.equals(actual);
     }
+    static final String[] ACTIONS={"فتح الحاسبة","فتح GitHub في المتصفح","اختيار ملف TXT على الكمبيوتر","إدخال مسودة في المساعد"};
+    static byte[] action(int id,String draft)throws IOException{
+        if(id<1||id>ACTIONS.length||draft==null||draft.length()>300||
+            (id==4?draft.trim().isEmpty()||draft.matches("(?s).*[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}].*"):!draft.isEmpty()))
+            throw new IOException();
+        byte[] text=draft.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        ByteArrayOutputStream buffer=new ByteArrayOutputStream();
+        DataOutputStream writer=new DataOutputStream(buffer);
+        writer.writeByte(id);writer.writeShort(text.length);writer.write(text);
+        return buffer.toByteArray();
+    }
     static byte[] readLocal(InputStream in)throws IOException{
         if(in==null)throw new IOException();
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();

@@ -5,6 +5,21 @@ class Exchange {
     static void Main(){
         if(LocalTransfer.Allowed("a","b",true,true)||LocalTransfer.Allowed("a","a",false,true)||
            LocalTransfer.Allowed("a","a",true,false)||!LocalTransfer.Allowed("a","a",true,true))throw new Exception();
+        using(var actions=File.OpenRead("actions.frame")){
+            for(int id=1;id<=4;id++){
+                var request=LocalTransfer.ReadAction(actions);
+                if(request.Item1!=id||request.Item2!=(id==4?"مسودة ١٢٣":""))throw new Exception();
+            }
+            if(actions.ReadByte()!=-1)throw new Exception();
+        }
+        foreach(byte[] bad in new byte[][]{
+            new byte[]{0,0,0},new byte[]{5,0,0},new byte[]{1,0,1,65},new byte[]{4,0,0},
+            new byte[]{4,0,2,65},new byte[]{4,0,1,10},new byte[]{4,0,1,255},
+            new byte[]{4,0,3,226,128,174},new byte[]{4,255,255},new byte[]{82,0,0},new byte[]{83,0,0}
+        }){
+            try{LocalTransfer.ReadAction(new MemoryStream(bad));throw new Exception();}
+            catch(IOException){}catch(System.Text.DecoderFallbackException){}
+        }
         byte[] data=new byte[LocalTransfer.Max];
         for(int i=0;i<data.Length;i++)data[i]=(byte)(i%251);
         using(var input=File.OpenRead("java.frame")){

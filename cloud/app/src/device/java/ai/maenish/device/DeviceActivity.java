@@ -108,7 +108,7 @@ public final class DeviceActivity extends Activity {
         output.setTextIsSelectable(true);output.setId(102);output.setFreezesText(true);
         button("قراءة النتيجة أو التحديد",this::readSelection);
         button("إيقاف الصوت",this::stopReading);
-        button("نقل بلوتوث",transfer::choose);
+        button("بلوتوث • ملفات وطلبات",transfer::choose);
         button("تعديل الملاحظات",this::editNotes);
         button("ملاحظاتي",()->output.setText(memory.getString("list","لا توجد ملاحظات")));
         button("حفظ النتيجة TXT",()->save("assistant.txt","text/plain",output.getText().toString().getBytes(UTF_8)));

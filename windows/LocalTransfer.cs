@@ -32,6 +32,17 @@ internal static class LocalTransfer {
         stream.Write(file.Data,0,file.Data.Length);
         stream.Flush();
     }
+    internal static readonly string[] Actions={"فتح الحاسبة","فتح GitHub في المتصفح","اختيار ملف TXT على الكمبيوتر","إدخال مسودة في المساعد"};
+    internal static Tuple<int,string> ReadAction(Stream stream){
+        int id=stream.ReadByte(),hi=stream.ReadByte(),lo=stream.ReadByte();
+        if(id<1||id>Actions.Length||hi<0||lo<0)throw new IOException();
+        int count=hi*256+lo;
+        if(id==4?(count<1||count>1200):count!=0)throw new IOException();
+        string draft=new System.Text.UTF8Encoding(false,true).GetString(Read(stream,count));
+        if(id==4&&(String.IsNullOrWhiteSpace(draft)||draft.Length>300||
+            System.Text.RegularExpressions.Regex.IsMatch(draft,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]")))throw new IOException();
+        return Tuple.Create(id,draft);
+    }
     static byte[] Read(Stream stream,int count){
         byte[] data=new byte[count];
         int pos=0;
@@ -68,21 +79,62 @@ partial class Device {
             }
         }
     }
+    readonly System.Collections.Generic.Queue<string> sessionLog=new System.Collections.Generic.Queue<string>();
+    void RecordSession(string action){
+        if(sessionLog.Count>=50)sessionLog.Dequeue();
+        sessionLog.Enqueue(DateTime.Now.ToString("HH:mm:ss")+"  "+action);
+    }
+    void ReviewAction(Tuple<int,string> request){
+        string title=LocalTransfer.Actions[request.Item1-1];
+        string detail=request.Item1==4?"\r\nاستبدال حقل الإدخال فقط دون تنفيذ\r\n"+request.Item2:"";
+        if(MessageBox.Show(this,title+detail,"طلب من الهاتف • انتهى الاتصال",MessageBoxButtons.OKCancel,
+           MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK){
+            RecordSession("رفض الإجراء");output.Text="رُفض الطلب";return;
+        }
+        RecordSession("موافقة • "+title);
+        switch(request.Item1){
+            case 1:System.Diagnostics.Process.Start(Path.Combine(Environment.SystemDirectory,"calc.exe"));break;
+            case 2:System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/"){UseShellExecute=true});break;
+            case 3:ImportNotes();break;
+            case 4:prompt.Text=request.Item2;prompt.Focus();break;
+            default:throw new InvalidDataException();
+        }
+    }
+    LocalTransfer.FileData PreviewAssistant(Form parent){
+        if(Width>2400||Height>1800){MessageBox.Show(parent,"صغّر نافذة المساعد ثم أعد المحاولة");return null;}
+        using(var image=new System.Drawing.Bitmap(Width,Height))
+        using(var buffer=new MemoryStream())
+        using(var preview=new Form{Text="راجع كل النص الظاهر قبل المشاركة",Width=760,Height=660,
+                RightToLeft=RightToLeft.Yes,StartPosition=FormStartPosition.CenterParent}){
+            DrawToBitmap(image,new System.Drawing.Rectangle(0,0,Width,Height));
+            var cancel=new Button{Text="إلغاء",Dock=DockStyle.Bottom,Height=42,DialogResult=DialogResult.Cancel};
+            preview.Controls.Add(new PictureBox{Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,Image=image});
+            preview.Controls.Add(new Button{Text="متابعة مشاركة هذه اللقطة فقط",Dock=DockStyle.Bottom,Height=42,DialogResult=DialogResult.OK});
+            preview.Controls.Add(cancel);preview.CancelButton=cancel;
+            if(preview.ShowDialog(parent)!=DialogResult.OK)return null;
+            image.Save(buffer,System.Drawing.Imaging.ImageFormat.Png);
+            if(buffer.Length>LocalTransfer.Max)throw new IOException();
+            return new LocalTransfer.FileData(3,buffer.ToArray());
+        }
+    }
     void TransferDialog(){
         try{
             BluetoothDeviceInfo[] peers;
             using(var scan=new BluetoothClient())peers=scan.PairedDevices.Where(p=>p.Authenticated).ToArray();
             if(peers.Length==0){output.Text="اقرن الهاتف من إعدادات بلوتوث أولاً";return;}
-            using(var dialog=new Form{Text="بلوتوث • ملف واحد حتى ٨ ميغابايت",Width=500,Height=310,
+            using(var dialog=new Form{Text="بلوتوث • ملف أو طلب واحد",Width=500,Height=460,
                     RightToLeft=RightToLeft.Yes,StartPosition=FormStartPosition.CenterParent}){
                 var info=new Label{Text="اختر جهازك المقترن. ابدأ من الهاتف أولاً واختر الاتجاه المعاكس. تنتهي الجلسة خلال دقيقتين.",Dock=DockStyle.Fill,Font=Font};
                 var list=new ComboBox{Dock=DockStyle.Bottom,DropDownStyle=ComboBoxStyle.DropDownList,Font=Font};
                 foreach(var p in peers)list.Items.Add(p.DeviceAddress+" • "+p.DeviceName);
                 var send=ActionButton("اختر ملفاً وأرسل",delegate{});
                 var receive=ActionButton("استقبل ملفاً",delegate{});
+                var share=ActionButton("معاينة ومشاركة لقطة نافذة المساعد",delegate{});
+                var review=ActionButton("مراجعة طلب من الهاتف",delegate{});
                 var stop=ActionButton("إيقاف وإغلاق",dialog.Close);
-                foreach(var b in new[]{send,receive,stop}){b.Dock=DockStyle.Bottom;b.Height=46;}
-                dialog.Controls.AddRange(new Control[]{info,list,send,receive,stop});
+                foreach(var b in new[]{send,receive,share,review,stop}){b.Dock=DockStyle.Bottom;b.Height=46;}
+                dialog.Controls.AddRange(new Control[]{info,list,send,receive,share,review,stop});
+                Tuple<int,string> request=null;
                 LocalTransfer.FileData incoming=null;
                 BluetoothClient client=null;
                 using(var timer=new Timer{Interval=120000}){
@@ -95,11 +147,13 @@ partial class Device {
                         if(list.SelectedIndex<0){info.Text="اختر الجهاز أولاً";return;}
                         var peer=peers[list.SelectedIndex];
                         try{
-                            var outgoing=sender==send?PickTransfer(dialog):null;
-                            if(sender==send&&outgoing==null)return;
-                            if(MessageBox.Show(dialog,(outgoing==null?"استقبال ملف من ":"إرسال الملف إلى ")+peer.DeviceAddress+"؟",
+                            bool reviewing=sender==review;
+                            var outgoing=sender==send?PickTransfer(dialog):sender==share?PreviewAssistant(dialog):null;
+                            if((sender==send||sender==share)&&outgoing==null)return;
+                            if(MessageBox.Show(dialog,(reviewing?"مراجعة طلب واحد من ":outgoing==null?"استقبال ملف من ":"إرسال الملف إلى ")+peer.DeviceAddress+"؟",
                                 "تأكيد الجهاز",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
-                            send.Enabled=receive.Enabled=list.Enabled=false;
+                            share.Enabled=review.Enabled=send.Enabled=receive.Enabled=list.Enabled=false;
+                            RecordSession(reviewing?"بدء استقبال طلب":sender==share?"مشاركة لقطة المساعد":"بدء نقل ملف");
                             info.Text="جلسة نقل نشطة مع "+peer.DeviceAddress;
                             client=new BluetoothClient();
                             timer.Start();
@@ -111,6 +165,13 @@ partial class Device {
                                 client.Connect(peer.DeviceAddress,LocalTransfer.Service);
                                 if(!client.Authenticate||!client.Encrypt)throw new IOException();
                                 using(var stream=client.GetStream()){
+                                    if(reviewing){
+                                        stream.WriteByte(66);stream.Flush();
+                                        if(stream.ReadByte()!=65)throw new IOException();
+                                        request=LocalTransfer.ReadAction(stream);
+                                        stream.WriteByte(6);stream.Flush();
+                                        return (LocalTransfer.FileData)null;
+                                    }
                                     stream.WriteByte((byte)(outgoing==null?82:83));stream.Flush();
                                     if(stream.ReadByte()!=(outgoing==null?83:82))throw new IOException();
                                     if(outgoing!=null){
@@ -130,10 +191,12 @@ partial class Device {
                             if(!dialog.IsDisposed&&dialog.Visible)dialog.DialogResult=DialogResult.Abort;
                         }
                     };
-                    send.Click+=run;receive.Click+=run;
+                    send.Click+=run;receive.Click+=run;review.Click+=run;share.Click+=run;
                     var outcome=dialog.ShowDialog(this);
-                    if(outcome!=DialogResult.OK){output.Text="توقف النقل. تحقق من الاقتران والاتجاه وحجم الملف.";return;}
+                    if(outcome!=DialogResult.OK){RecordSession("إغلاق أو توقف");output.Text="توقف النقل. تحقق من الاقتران والاتجاه وحجم الملف.";return;}
                 }
+                RecordSession("انتهاء الاتصال");
+                if(request!=null){ReviewAction(request);return;}
                 if(incoming==null)output.Text="تحقق الجهاز الآخر من الملف. يبقى اختيار مكان الحفظ.";
                 else if(!Save("received."+LocalTransfer.Types[incoming.Type],incoming.Data,true))output.Text="لم يُحفظ الملف المستلم";
             }
