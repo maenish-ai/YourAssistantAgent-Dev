@@ -1,11 +1,6 @@
-# Resume the cloud rebuild
+# Resume YourAssistantAgent 2.0
 
-Before any development or resume, follow [WORK_QUEUE.md](WORK_QUEUE.md) for coordination with scheduled runs. Respect pauses and reserve work before coding.
-Read [CLOUD_GOAL.md](CLOUD_GOAL.md) and [SESSION_HANDOFF.md](SESSION_HANDOFF.md) on the latest develop of maenish-ai/YourAssistantAgent-Dev first. They supersede all legacy Windows-first roadmaps, checkpoints and completion rules. Continue from the first unverified step. Preserve the archive and unrelated changes. Update the handoff with every tested batch, publish the combined development batch to develop only, verify CI retention and report evidence in Arabic. Never assume access, paid resources or deployment credentials from a prior chat.
-
-## Continuous autonomous development until completion
-
-Keep Windows Setup and Android APK at parity. Treat all currently feasible work across components as one integration batch. Save checkpoints locally and review privacy before a single combined code push to development develop. Run full tests there, group necessary fixes, and verify CI cleanup. Do not trigger builds per feature. Scheduled checks exit immediately when a coordinator or build is active. For every release bump both versions, build and test both installers, publish download links and SHA-256. Immediately begin the next unverified task without waiting for “continue”. A green build, release or status update is not completion. If blocked, try safe free alternatives and continue independent work. Resume from remote state after interruptions. Stop only on owner request, verified acceptance or a genuine blocker under platform rules. No payments, new accounts or private disclosures. These instructions apply during active execution and cannot schedule or wake an inactive session.
+Read GOAL_2.md first, then the current section of SESSION_HANDOFF.md and WORK_QUEUE.md on the latest develop. GOAL_2.md supersedes CLOUD_GOAL.md and historical instructions. Respect pauses, active reservations and saved branches. Claim INTEGRATE once before coding. Keep all implementation, checkpoints, testing and fixes in maenish-ai/YourAssistantAgent-Dev. Preserve the archive. Before handoff, push a privacy-reviewed checkpoint to the development repository and record its branch, SHA, evidence and next action. Never rely on local state alone across accounts. Integrate as one batch on develop. No production writes until full acceptance. Report new evidence in Arabic.
 
 ## Release boundary
 

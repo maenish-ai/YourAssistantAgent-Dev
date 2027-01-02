@@ -1,3 +1,13 @@
+# نقطة الاستئناف الحالية • YourAssistantAgent 2.0
+
+الهدف في [GOAL_2.md](GOAL_2.md). مرحلة الجرد جاهزة ولم يبدأ دمج 2.0 بعد. آخر كود محلي مستقل 8dd0f8c، وسجل التسليم e0b0ee6. نجح [Windows](https://github.com/maenish-ai/YourAssistantAgent-Dev/actions/runs/53255701470) و[Android](https://github.com/maenish-ai/YourAssistantAgent-Dev/actions/runs/53255701481) للنسخة 0.3.0-local.1. أدلة الوسائط السابقة تخص مسار المحرك السابق. لا يوجد فرع حفظ معلن لدفعة 2.0 حتى الآن.
+
+الخطوة التالية بعد الحجز هي جرد git ls-tree -r --name-only d6dbf38 داخل مستودع التطوير ومقارنته مع windows/Device.cs وwindows/Assistant.cs وcloud/app/src/device وcloud/app/src/main ومحرك cloud. أنشئ خريطة وظائف وإعادة استخدام قبل تعديل الكود. التجربة على جهازين فعليين ما زالت مفتوحة. لا تتطلب المرحلة الأولى خادماً خارجياً.
+
+---
+
+## أرشيف الجلسات السابقة
+
 # سجل المتابعة • 2026-12-29 UTC
 
 اقرأ [الهدف](CLOUD_GOAL.md). المرحلة 0.1 مفتوحة. انتقل المشروع من e17490f إلى شجرة جديدة داخل cloud مستندة إلى 55e044d. الجيل السابق في archive/pre-cloud-rebuild عند d6dbf38. حافظ على أدلة بنائه.
