@@ -23,6 +23,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify installer and produce test exports with the installed assembly
+        env:
+          AD_TEXT: رحلة على البحر | ثلاث محطات | انطلق اليوم
+          SHOP_TEXT: النور
         shell: powershell
         run: |
           $setup = (Resolve-Path kit/Maenish-2.0.0-preview.1-Setup.exe).Path
@@ -33,9 +36,9 @@ jobs:
           $folder = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\exports").FullName
           $editor = $device.GetMethod('AdEditor','NonPublic,Static')
           $zip = $device.GetMethod('InvoiceZip','NonPublic,Static')
-          [IO.File]::WriteAllBytes("$folder\advert.html",$editor.Invoke($null,@('رحلة على البحر | ثلاث محطات | انطلق اليوم')))
-          [IO.File]::WriteAllBytes("$folder\v1.zip",$zip.Invoke($null,@('النور',$true,$false)))
-          [IO.File]::WriteAllBytes("$folder\v2.zip",$zip.Invoke($null,@('النور',$true,$true)))
+          [IO.File]::WriteAllBytes("$folder\advert.html",$editor.Invoke($null,@($env:AD_TEXT)))
+          [IO.File]::WriteAllBytes("$folder\v1.zip",$zip.Invoke($null,@($env:SHOP_TEXT,$true,$false)))
+          [IO.File]::WriteAllBytes("$folder\v2.zip",$zip.Invoke($null,@($env:SHOP_TEXT,$true,$true)))
           $reader = New-Object IO.StreamReader($app.GetManifestResourceStream('images.html'))
           [IO.File]::WriteAllText("$folder\images.html",$reader.ReadToEnd().Replace('SCENE_INDEX','1'))
           $reader.Dispose()
