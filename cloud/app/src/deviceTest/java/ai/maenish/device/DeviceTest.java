@@ -51,6 +51,13 @@ public class DeviceTest {
         catch(java.io.IOException expected){}
     }
     @Test public void offline() {
+        String plan="احسب ٣٠٠ - ٥٠؛ احسب الناتج × ٢؛ قائمة توفير الناتج، مراجعة";
+        assertTrue(DeviceActivity.skillResult(plan,1).endsWith("250"));
+        assertTrue(DeviceActivity.skillResult(plan,2).endsWith("500"));
+        assertTrue(DeviceActivity.skillResult(plan,3).contains("توفير 500"));
+        assertEquals("",DeviceActivity.skillResult(plan,4));
+        for(String invalid:new String[]{"احسب الناتج","احسب 1/0","قائمة أ،","احذف مهارة ميزانية","احسب 1|2"})
+            assertEquals("",DeviceActivity.skillResult(invalid,1));
         assertEquals("شراء هاتف أحمد",DeviceActivity.findNotes("شراء هاتف أحمد\nشراء شاحن","احمد هاتف"));
         assertEquals("20",DeviceActivity.calc("(٢ + ٣) × ٤"));
         assertEquals("30",DeviceActivity.calc("١٥٪ من ٢٠٠"));
@@ -67,12 +74,15 @@ public class DeviceTest {
                 a.execute();
                 assertTrue(a.memory.contains("list"));
                 a.memory.edit().putString("project","1النور").apply();
+                a.memory.edit().putString("skills","ميزانية | 3 "+plan+"\n").apply();
                 a.pending=new byte[]{1};a.pendingRecipe="2النور";
                 a.onActivityResult(1,android.app.Activity.RESULT_CANCELED,null);
                 assertNull(a.pending);assertNull(a.pendingRecipe);
             });
             app.recreate();
             app.onActivity(a->{
+                a.input.setText("تابع مهارة ميزانية");a.execute();
+                assertTrue(a.output.getText().toString().contains("توفير 500"));
                 a.input.setText("آخر مشروع");a.execute();
                 assertEquals("برنامج محل هواتف باسم النور",a.output.getText().toString());
                 a.input.setText("ملاحظاتي");

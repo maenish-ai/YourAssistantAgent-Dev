@@ -117,8 +117,84 @@ public final class DeviceActivity extends Activity {
                 memory.edit().remove("list").apply();output.setText("تم المسح");input.setText("");
             }).show());
     }
-    static final String help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    static final String help="اكتب «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
+    static String skillStep(String step,String previous){
+        if(step.startsWith("احسب ")){
+            String expression=step.substring(5).trim().replace("الناتج",previous);
+            String value=calc(expression);
+            return value.matches("-?[0-9]+([.][0-9]+)?")?value:"";
+        }
+        if(step.startsWith("قائمة ")){
+            String items=step.substring(6).trim().replace("الناتج",previous);
+            String result="";
+            for(String item:items.split("[،,]",-1)){
+                if(item.trim().length()==0)return "";
+                result+=(result.length()==0?"":"\n")+"☐ "+item.trim();
+            }
+            return result;
+        }
+        return "";
+    }
+    // Only replay pure local operations. Saved text is never dispatched to the general command handler.
+    static String skillResult(String plan,int count){
+        if(plan.length()>1200||Pattern.compile("[\\p{Cc}\\p{Cf}|]").matcher(plan).find())return "";
+        String[] steps=plan.split("؛",-1);
+        if(steps.length>8||count<1||count>steps.length)return "";
+        String previous="",report="";
+        for(int i=0;i<count;i++){
+            String step=steps[i].trim();
+            if(step.length()>160||(i==0&&step.contains("الناتج")))return "";
+            if(step.contains("الناتج")&&!previous.matches("-?[0-9]+([.][0-9]+)?"))return "";
+            previous=skillStep(step,previous);
+            if(previous.length()==0||previous.length()>1000)return "";
+            report+=(i==0?"":"\n\n")+(i+1)+". "+step+"\n"+previous;
+        }
+        return report;
+    }
+    static final String tips="اكتب «احفظ مهارة ميزانية: احسب ٣٠٠ - ٥٠؛ احسب الناتج × ٢؛ قائمة توفير الناتج، مراجعة» ثم «شغل مهارة ميزانية» و«تابع مهارة ميزانية». اكتب «مهاراتي» للعرض أو «احذف مهارة ميزانية» للحذف.";
+    boolean handleSkill(String command){
+        boolean list=command.equals("مهاراتي");
+        boolean save=command.startsWith("احفظ مهارة ");
+        boolean remove=command.startsWith("احذف مهارة ");
+        boolean resume=command.startsWith("تابع مهارة ");
+        if(!list&&!save&&!remove&&!resume&&!command.startsWith("شغل مهارة "))return false;
+        String old=memory.getString("skills","");
+        if(list){output.setText(old.length()==0?tips:old+"\n\n"+tips);return true;}
+        String body=command.substring(command.indexOf("مهارة ")+"مهارة ".length()).trim();
+        int colon=body.indexOf(":");
+        String name=(save&&colon>=0?body.substring(0,colon):body).trim();
+        if(name.isEmpty()||!name.matches("[ء-غف-ي٠-٩0-9 ]{1,30}")){output.setText(tips);return true;}
+        String others="",found="";
+        for(String row:old.split("\n")){
+            if(row.startsWith(name+" | "))found=row.substring(name.length()+3);
+            else if(row.length()>0)others+=row+"\n";
+        }
+        if(!save&&found.length()==0){output.setText("هذه المهارة غير محفوظة");return true;}
+        if(!save&&(found.length()<3||found.charAt(1)!=' ')){output.setText("أعد حفظ المهارة");return true;}
+        String plan=save?(colon<0?"":body.substring(colon+1).trim()):found.substring(2);
+        String[] steps=plan.split("؛",-1);
+        int done=resume?found.charAt(0)-'0':0;
+        if(!remove&&skillResult(plan,steps.length).length()==0){
+            output.setText("راجع الخطوات. المسموح حتى ٨ عمليات حساب وقوائم محلية مفصولة بعلامة ؛\n"+tips);return true;
+        }
+        if(resume&&done==steps.length){output.setText("اكتملت المهارة\n"+skillResult(plan,done));return true;}
+        if(done<0||done>steps.length){output.setText("أعد حفظ المهارة");return true;}
+        int next=save||remove?0:done+1;
+        String updated=(remove?"":name+" | "+next+" "+plan+"\n")+others;
+        if(updated.length()>16000){output.setText("مساحة المهارات ممتلئة");return true;}
+        String question=remove?"حذف المهارة وتقدمها؟":save?(found.length()>0?"استبدال المهارة وتصفير تقدمها؟":"حفظ الخطة على الجهاز؟"):
+            "تنفيذ الخطوة "+next+" من "+steps.length+"؟"+(!resume&&found.charAt(0)!='0'?" سيبدأ التنفيذ من جديد.":"");
+        String message=remove?"تم حذف المهارة":save?"حُفظت المهارة. اكتب شغل مهارة "+name:
+            skillResult(plan,next)+(next==steps.length?"\nاكتملت المهارة":"\nتابع مهارة "+name);
+        new AlertDialog.Builder(this).setTitle(name).setMessage(question+"\n"+plan.replace("؛","\n"))
+            .setNegativeButton("إلغاء",null).setPositiveButton("تأكيد",(d,i)->{
+                if(!old.equals(memory.getString("skills",""))){output.setText("تغيّرت المهارات، أعد الطلب");return;}
+                memory.edit().putString("skills",updated).apply();
+                output.setText(message);
+            }).show();
+        return true;
+    }
     static final class Arithmetic {
         final String source;
         int pos;
@@ -202,6 +278,7 @@ public final class DeviceActivity extends Activity {
     }
     void execute(){
         String s=text();
+        if(handleSkill(s))return;
         if(s.matches("[اإ]نس[َ]? [آا]خر مشروع")){
             new AlertDialog.Builder(this).setMessage("مسح وصف المشروع فقط وإبقاء الملفات؟")
                 .setNegativeButton("إلغاء",null).setPositiveButton("مسح",(d,i)->{

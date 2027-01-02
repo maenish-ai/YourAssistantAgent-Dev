@@ -12,7 +12,7 @@ using System.Linq;
 
 [assembly:System.Reflection.AssemblyVersion("0.3.0.1")]
 class Device : Form {
-    const string Help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    const string Help="اكتب «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
     readonly TextBox output=new TextBox {Multiline=true,ReadOnly=true,Text=Help,BackColor=Color.White,ScrollBars=ScrollBars.Vertical};
     readonly string notes=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishDevice","notes.dat");
@@ -179,8 +179,87 @@ class Device : Form {
         if(!Regex.IsMatch(recipe,@"\A[12][ء-غف-ي٠-٩0-9 ]{1,40}\z")||recipe.Substring(1).Trim()=="")return "";
         return "برنامج محل هواتف"+(upgrade||recipe[0]=='2'?" بالأقساط":"")+" باسم "+recipe.Substring(1);
     }
+    static string skillStep(string step,string previous){
+        if(step.StartsWith("احسب ")){
+            string expression=step.Substring(5).Trim().Replace("الناتج",previous);
+            string value=Calc(expression);
+            return Regex.IsMatch(value,@"^-?[0-9]+([.][0-9]+)?$")?value:"";
+        }
+        if(step.StartsWith("قائمة ")){
+            string items=step.Substring(6).Trim().Replace("الناتج",previous);
+            string result="";
+            foreach(string item in items.Split('،',',')){
+                if(item.Trim().Length==0)return "";
+                result+=(result.Length==0?"":"\n")+"☐ "+item.Trim();
+            }
+            return result;
+        }
+        return "";
+    }
+    // Only replay pure local operations. Saved text is never dispatched to the general command handler.
+    static string skillResult(string plan,int count){
+        if(plan.Length>1200||Regex.IsMatch(plan,@"[\p{Cc}\p{Cf}|]"))return "";
+        string[] steps=plan.Split('؛');
+        if(steps.Length>8||count<1||count>steps.Length)return "";
+        string previous="",report="";
+        for(int i=0;i<count;i++){
+            string step=steps[i].Trim();
+            if(step.Length>160||(i==0&&step.Contains("الناتج")))return "";
+            if(step.Contains("الناتج")&&!Regex.IsMatch(previous,@"^-?[0-9]+([.][0-9]+)?$"))return "";
+            previous=skillStep(step,previous);
+            if(previous.Length==0||previous.Length>1000)return "";
+            report+=(i==0?"":"\n\n")+(i+1)+". "+step+"\n"+previous;
+        }
+        return report;
+    }
+    const string tips="اكتب «احفظ مهارة ميزانية: احسب ٣٠٠ - ٥٠؛ احسب الناتج × ٢؛ قائمة توفير الناتج، مراجعة» ثم «شغل مهارة ميزانية» و«تابع مهارة ميزانية». اكتب «مهاراتي» للعرض أو «احذف مهارة ميزانية» للحذف.";
+    bool handleSkill(string command){
+        bool list=command=="مهاراتي";
+        bool save=command.StartsWith("احفظ مهارة ");
+        bool remove=command.StartsWith("احذف مهارة ");
+        bool resume=command.StartsWith("تابع مهارة ");
+        if(!list&&!save&&!remove&&!resume&&!command.StartsWith("شغل مهارة "))return false;
+        string file=Path.Combine(Path.GetDirectoryName(notes),"skills.dat");
+        string old=ReadPrivate(file);
+        if(list){ShowSkill(old.Length==0?tips:old+"\n\n"+tips);return true;}
+        string body=command.Substring(command.IndexOf("مهارة ",StringComparison.Ordinal)+"مهارة ".Length).Trim();
+        int colon=body.IndexOf(":");
+        string name=(save&&colon>=0?body.Substring(0,colon):body).Trim();
+        if(name.Length==0||!Regex.IsMatch(name,@"\A[ء-غف-ي٠-٩0-9 ]{1,30}\z")){ShowSkill(tips);return true;}
+        string others="",found="";
+        foreach(string row in old.Split('\n')){
+            if(row.StartsWith(name+" | ",StringComparison.Ordinal))found=row.Substring(name.Length+3);
+            else if(row.Length>0)others+=row+"\n";
+        }
+        if(!save&&found.Length==0){ShowSkill("هذه المهارة غير محفوظة");return true;}
+        if(!save&&(found.Length<3||found[1]!=' ')){ShowSkill("أعد حفظ المهارة");return true;}
+        string plan=save?(colon<0?"":body.Substring(colon+1).Trim()):found.Substring(2);
+        string[] steps=plan.Split('؛');
+        int done=resume?found[0]-'0':0;
+        if(!remove&&skillResult(plan,steps.Length).Length==0){
+            ShowSkill("راجع الخطوات. المسموح حتى ٨ عمليات حساب وقوائم محلية مفصولة بعلامة ؛\n"+tips);return true;
+        }
+        if(resume&&done==steps.Length){ShowSkill("اكتملت المهارة\n"+skillResult(plan,done));return true;}
+        if(done<0||done>steps.Length){ShowSkill("أعد حفظ المهارة");return true;}
+        int next=save||remove?0:done+1;
+        string updated=(remove?"":name+" | "+next+" "+plan+"\n")+others;
+        if(updated.Length>16000){ShowSkill("مساحة المهارات ممتلئة");return true;}
+        string question=remove?"حذف المهارة وتقدمها؟":save?(found.Length>0?"استبدال المهارة وتصفير تقدمها؟":"حفظ الخطة على الجهاز؟"):
+            "تنفيذ الخطوة "+next+" من "+steps.Length+"؟"+(!resume&&found[0]!='0'?" سيبدأ التنفيذ من جديد.":"");
+        string message=remove?"تم حذف المهارة":save?"حُفظت المهارة. اكتب شغل مهارة "+name:
+            skillResult(plan,next)+(next==steps.Length?"\nاكتملت المهارة":"\nتابع مهارة "+name);
+        if(MessageBox.Show(this,question+"\n"+plan.Replace("؛","\n"),name,MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK){
+            if(ReadPrivate(file)!=old){output.Text="تغيّرت المهارات، أعد الطلب";return true;}
+            WritePrivate(file,updated);
+            output.Text=message.Replace("\n",Environment.NewLine);
+        }
+        return true;
+    }
+    void ShowSkill(string text){output.Text=text.Replace("\n",Environment.NewLine);}
     void Execute(){
         string s=prompt.Text.Trim();
+        if(handleSkill(s))return;
         string project=Path.Combine(Path.GetDirectoryName(notes),"last-project.dat");
         if(Regex.IsMatch(s,@"^[اإ]نس[َ]? [آا]خر مشروع$")){
             if(MessageBox.Show(this,"مسح وصف المشروع فقط وإبقاء الملفات؟","آخر مشروع",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK){
@@ -370,6 +449,11 @@ class Device : Form {
                     try{using(var invalid=new MemoryStream(bad))DecodeNotes(invalid);return 7;}
                     catch(InvalidDataException){}catch(DecoderFallbackException){}
                 }
+                const string plan="احسب ٣٠٠ - ٥٠؛ احسب الناتج × ٢؛ قائمة توفير الناتج، مراجعة";
+                if(!skillResult(plan,1).EndsWith("250")||!skillResult(plan,2).EndsWith("500")||
+                   !skillResult(plan,3).Contains("توفير 500")||skillResult(plan,4)!="")return 12;
+                foreach(string invalid in new[]{"احسب الناتج","احسب 1/0","قائمة أ،","احذف مهارة ميزانية","احسب 1|2"})
+                    if(skillResult(invalid,1)!="")return 13;
                 if(CheckEdit("أ","ب","ج")==""||CheckEdit("أ","أ"," ").Length==0||
                     CheckEdit("","","ملاحظة")!=""||CheckEdit("","",new string('x',60001))=="")return 11;
                 if(RestoreProject("1النور",true)!="برنامج محل هواتف بالأقساط باسم النور"||
