@@ -6,6 +6,9 @@ import static org.junit.Assert.*;
 
 public class DeviceTest {
     @Test public void verifySavedBytes() throws Exception {
+        byte[] file=new byte[LocalTransfer.MAX];
+        assertTrue(ai.maenish.cloud.Attachment.matches(new java.io.ByteArrayInputStream(file),file,LocalTransfer.MAX));
+        assertFalse(ai.maenish.cloud.Attachment.matches(new java.io.ByteArrayInputStream(file),file));
         byte[] expected={1,2,3};
         for(byte[] actual:new byte[][]{expected,{1,2},{1,2,3,4},{1,2,4}}){
             assertEquals(actual==expected,ai.maenish.cloud.Attachment.matches(
@@ -93,6 +96,8 @@ public class DeviceTest {
         assertEquals("القسمة على صفر غير ممكنة",DeviceActivity.calc("5/0"));
         try (ActivityScenario<DeviceActivity> app=ActivityScenario.launch(DeviceActivity.class)) {
             app.onActivity(a->{
+                if("true".equals(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("upgrade")))
+                    assertTrue(a.memory.getString("list","").contains("شراء القهوة"));
                 a.input.setText("احسب ١٢ × ٥");
                 a.execute();
                 assertEquals("60",a.output.getText().toString());

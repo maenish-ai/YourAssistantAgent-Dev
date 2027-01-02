@@ -8,7 +8,11 @@ public final class Attachment {
     static final int LIMIT=4*1024*1024;
 
     public static boolean matches(InputStream input, byte[] expected) throws IOException {
-        if (input==null || expected.length==0 || expected.length>LIMIT) return false;
+        return matches(input,expected,LIMIT);
+    }
+
+    public static boolean matches(InputStream input, byte[] expected, int limit) throws IOException {
+        if (input==null || expected==null || expected.length==0 || expected.length>limit || limit>8*1024*1024) return false;
         byte[] block=new byte[8192];
         for(int offset=0; offset<expected.length;) {
             int count=input.read(block,0,Math.min(block.length,expected.length-offset));

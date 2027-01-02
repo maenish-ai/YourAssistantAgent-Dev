@@ -51,6 +51,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - run: python3 -B -m unittest scripts.test_discover_tools
       - run: cd cloud/app/src/device/assets/shop && node --permission --allow-fs-read="$PWD" test.cjs
       - run: cd cloud && npm ci --ignore-scripts --no-fund && npm audit --audit-level=high && node --check infer.mjs
   windows_source:
@@ -102,6 +103,18 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-disabled: ${{ github.ref == 'refs/heads/develop' }}
+      - uses: actions/checkout@v7
+        if: github.repository == 'maenish-ai/YourAssistantAgent-Dev'
+        with:
+          ref: 8dd0f8c8121f913ab8a367b9d3f0dd3be2431040
+          path: previous-local
+          persist-credentials: false
+      - name: Compile previous device version with the same disposable test key
+        if: github.repository == 'maenish-ai/YourAssistantAgent-Dev'
+        working-directory: previous-local/cloud
+        run: |
+          sed -i '/a.memory.edit().clear().apply();/d' app/src/deviceTest/java/ai/maenish/device/DeviceTest.java
+          gradle --no-daemon -PdeviceOnly :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Build and test recovery on Android 35
         id: exchange
         env:
@@ -121,7 +134,7 @@ jobs:
           nohup emulator -avd cloudtest -memory 2048 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
           gradle --no-daemon -PdeviceOnly :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
           mkdir -p local-out
-          cp app/build/device/outputs/apk/release/app-release.apk local-out/Maenish-0.3.0-local.1.apk
+          cp app/build/device/outputs/apk/release/app-release.apk local-out/Maenish-2.0.0-preview.1.apk
           (cd local-out && sha256sum *.apk > SHA256SUMS)
           gradle --no-daemon :app:assembleDebug :app:assembleRelease
           mkdir delivery
@@ -143,14 +156,22 @@ jobs:
             sleep 2
           done
           adb shell input keyevent 82
-          adb install -r local-out/Maenish-0.3.0-local.1.apk
+          adb install -r local-out/Maenish-2.0.0-preview.1.apk
           adb shell dumpsys package ai.maenish.device.preview > "$RUNNER_TEMP/device-package.txt"
-          grep -F 'versionName=0.3.0-local.1' "$RUNNER_TEMP/device-package.txt"
+          grep -F 'versionName=2.0.0-preview.1' "$RUNNER_TEMP/device-package.txt"
           if grep -F 'android.permission.INTERNET' "$RUNNER_TEMP/device-package.txt"; then exit 1; fi
           adb shell am start -W -n ai.maenish.device.preview/ai.maenish.device.DeviceActivity | grep 'Status: ok'
+          upgrade=false
+          if [ "$GITHUB_REPOSITORY" = maenish-ai/YourAssistantAgent-Dev ]; then
+            old=../previous-local/cloud/app/build/device/outputs/apk
+            adb install "$old/debug/app-debug.apk"
+            adb install "$old/androidTest/debug/app-debug-androidTest.apk"
+            adb shell am instrument -w -e class ai.maenish.device.DeviceTest ai.maenish.device.test/androidx.test.runner.AndroidJUnitRunner | grep -F 'OK (1 test)'
+            upgrade=true
+          fi
           adb install -r app/build/device/outputs/apk/debug/app-debug.apk
           adb install -r app/build/device/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w -e class ai.maenish.device.DeviceTest ai.maenish.device.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.log"
+          adb shell am instrument -w -e upgrade "$upgrade" -e class ai.maenish.device.DeviceTest ai.maenish.device.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.log"
           grep -F 'OK (4 tests)' "$RUNNER_TEMP/device-test.log"
           adb shell am force-stop ai.maenish.device.preview
           adb reverse tcp:8787 tcp:8787

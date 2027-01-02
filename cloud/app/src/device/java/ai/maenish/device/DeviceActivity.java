@@ -98,7 +98,7 @@ public final class DeviceActivity extends Activity {
         panel.setPadding(dp(18),dp(42),dp(18),dp(46));
         panel.setBackgroundColor(0xffedf5f3);scroll.addView(panel);setContentView(scroll);
         add(new TextView(this),"مساعدي المحلي",26,0);
-        add(new TextView(this),"على هذا الجهاز فقط   •   0.3.0-local.1",14,0);
+        add(new TextView(this),"الاتصال اختياري   •   2.0.0-preview.1",14,0);
         input=add(new EditText(this),"",18,Color.WHITE);
         input.setHint("مثلاً احسب ١٢ × ٥ أو تذكر موعد الطبيب");
         input.setMinLines(2); input.setId(101);
@@ -606,7 +606,7 @@ public final class DeviceActivity extends Activity {
                 stream.write(bytes);
             }catch(Exception e){notifySave("تعذر الحفظ، أعد المحاولة");return;}
             try(InputStream stream=getContentResolver().openInputStream(uri)){
-                if(!Attachment.matches(stream,bytes)){notifySave("لم تتطابق النسخة المحفوظة، اختر وجهة أخرى");return;}
+                if(!Attachment.matches(stream,bytes,LocalTransfer.MAX)){notifySave("لم تتطابق النسخة المحفوظة، اختر وجهة أخرى");return;}
             }catch(Exception e){notifySave("اكتملت الكتابة وتعذرت إعادة القراءة للتحقق");return;}
             runOnUiThread(()->{
                 if(recipe!=null&&generation.get()==token)memory.edit().putString("project",recipe).apply();

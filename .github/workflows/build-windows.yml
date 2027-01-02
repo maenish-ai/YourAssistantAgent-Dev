@@ -34,6 +34,26 @@ jobs:
         timeout-minutes: 3
         working-directory: windows
         run: ./verify.ps1
+      - uses: actions/checkout@v7
+        if: github.repository == 'maenish-ai/YourAssistantAgent-Dev'
+        with:
+          ref: 8dd0f8c8121f913ab8a367b9d3f0dd3be2431040
+          path: previous-local
+          persist-credentials: false
+      - name: Install previous local client and seed a synthetic protected note
+        if: github.repository == 'maenish-ai/YourAssistantAgent-Dev'
+        working-directory: previous-local/windows
+        run: |
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $compiler /codepage:65001 /target:winexe /out:Device.exe /reference:Microsoft.CSharp.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.IO.Compression.dll /resource:../cloud/app/src/main/assets/index.html,index.html /resource:../cloud/app/src/main/assets/tests.csv,tests.csv /resource:../cloud/app/src/main/assets/calculator.wat,calculator.wat Device.cs
+          if ($LASTEXITCODE) { throw 'Device compilation failed' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" device.iss
+          if ($LASTEXITCODE) { throw 'Device setup failed' }
+          $setup = (Get-Item local-out\*.exe).FullName
+          if ((Start-Process $setup -ArgumentList '/VERYSILENT /NORESTART /CURRENTUSER' -Wait -PassThru).ExitCode) { throw 'Install failed' }
+          $folder = New-Item -ItemType Directory -Path "$env:LOCALAPPDATA\MaenishDevice"
+          $fixture = [Text.Encoding]::UTF8.GetBytes('ترقية تجريبية')
+          [IO.File]::WriteAllBytes("$folder\notes.dat",[Security.Cryptography.ProtectedData]::Protect($fixture,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))
       - name: Install and exercise standalone Windows build
         working-directory: windows
         run: |
@@ -60,6 +80,8 @@ jobs:
           $setup = (Get-Item local-out\*.exe).FullName
           if ((Start-Process $setup -ArgumentList '/VERYSILENT /NORESTART /CURRENTUSER' -Wait -PassThru).ExitCode) { throw 'Install failed' }
           $app = "$env:LOCALAPPDATA\Programs\MaenishDevice\Device.exe"
+          if ([Reflection.AssemblyName]::GetAssemblyName($app).Version.ToString() -ne '2.0.0.1') { throw 'Wrong installed version' }
+          if ($env:GITHUB_REPOSITORY -eq 'maenish-ai/YourAssistantAgent-Dev') { $env:DEVICE_UPGRADE_CHECK = '1' }
           if ((Start-Process $app -ArgumentList '--smoke' -Wait -PassThru).ExitCode) { throw 'Local smoke failed' }
           (Get-FileHash $setup).Hash | Set-Content -Encoding ascii local-out/SHA256SUMS
       - uses: actions/upload-artifact@v7
