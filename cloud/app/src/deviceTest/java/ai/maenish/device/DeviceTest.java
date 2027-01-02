@@ -22,6 +22,27 @@ public class DeviceTest {
             }catch(java.io.IOException expected){}
         }
     }
+    @Test public void phoneProject() throws Exception {
+        android.content.res.AssetManager assets=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets();
+        for(boolean payments:new boolean[]{false,true}){
+            byte[] bytes=DeviceActivity.projectZip(assets,"متجر النور",true,payments);
+            try(java.util.zip.ZipInputStream archive=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes))){
+                assertEquals("index.html",archive.getNextEntry().getName());
+                java.io.ByteArrayOutputStream doc=new java.io.ByteArrayOutputStream();
+                byte[] buffer=new byte[4096];
+                int n;
+                while((n=archive.read(buffer))!=-1)doc.write(buffer,0,n);
+                String content=doc.toString("UTF-8");
+                assertTrue(content.contains("متجر النور"));
+                assertTrue(content.contains("const installments="+payments+";"));
+                assertEquals("README.txt",archive.getNextEntry().getName());
+                assertEquals("test.cjs",archive.getNextEntry().getName());
+                assertNull(archive.getNextEntry());
+            }
+        }
+        try{DeviceActivity.projectZip(assets,"<script>",true,false);fail("Unexpected shop name");}
+        catch(java.io.IOException expected){}
+    }
     @Test public void offline() {
         assertEquals("20",DeviceActivity.calc("(٢ + ٣) × ٤"));
         assertEquals("30",DeviceActivity.calc("١٥٪ من ٢٠٠"));

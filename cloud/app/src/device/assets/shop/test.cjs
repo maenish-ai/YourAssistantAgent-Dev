@@ -1,0 +1,27 @@
+const assert=require("node:assert/strict");
+const html=require("node:fs").readFileSync(__dirname+"/index.html","utf8");
+const source=html.split('<script id="ledger">')[1].split("</script>")[0];
+const vm=require("node:vm");
+const api=vm.runInNewContext(source+";({money,ledger,nextDue})",Object.create(null),{timeout:1000,contextCodeGeneration:{strings:false,wasm:false}});
+const {money,ledger,nextDue}=api;
+const date="2028-01-31",model="هاتف";
+const stock={date,kind:"stock",model,price:money("١٠٫٠١"),qty:2};
+const sale={date,kind:"sale",model,buyer:"عميل",paid:0,qty:1,months:3};
+const pay={date:"2028-02-29",kind:"payment",id:1,amount:334};
+const events=[stock,sale,pay,{...stock,price:2000}];
+let s=ledger(JSON.parse(JSON.stringify(events)));
+assert.equal(s.items.get(model).qty,3);
+assert.equal(s.sales[0].price,1001);
+assert.equal(s.total,1001);assert.equal(s.received,334);
+assert.equal(s.days.get(pay.date).received,334);
+assert.equal(s.sales[0].balance,667);
+assert.equal(nextDue(ledger([stock,sale]).sales[0]).date,"2028-02-29");
+assert.equal(nextDue(s.sales[0]).date,"2028-03-31");
+assert.equal(nextDue(s.sales[0]).amount,334);
+assert.equal(nextDue(ledger([...events,pay]).sales[0]).amount,333);
+assert.equal(nextDue(ledger([...events,pay,{...pay,amount:333}]).sales[0]),null);
+for(const bad of [{...sale,qty:3},{...sale,paid:1002},{...sale,buyer:""},{...sale,months:61},{...sale,qty:-1},{...sale,qty:1.1},{...sale,date:"invalid"},pay])
+ assert.throws(()=>ledger([stock,bad]));
+assert.throws(()=>ledger([...events,{...pay,amount:668}]));
+for(const bad of ["1.002","1e3","-1","NaN",""])assert.throws(()=>money(bad));
+console.log("PASS • inventory, invoices, receipts, debt, instalments and validation");

@@ -72,7 +72,7 @@ public final class DeviceActivity extends Activity {
                 memory.edit().clear().apply();output.setText("تم المسح");input.setText("");
             }).show());
     }
-    static final String help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. للفواتير اكتب اسم المتجر.";
+    static final String help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لمحل هواتف باسم النور».";
     // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
     static final class Arithmetic {
         final String source;
@@ -134,6 +134,21 @@ public final class DeviceActivity extends Activity {
     void execute(){
         String s=text();
         String expr=s.replaceFirst("(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
+        if(s.matches(".*(?:محل|متجر) (?:ال)?(?:هواتف|تليفونات|جوالات|موبايلات).*")){
+            String[] parts=s.split(" باسم ",-1);
+            if(parts.length>2){output.setText("حدد اسماً واحداً للمتجر");return;}
+            String shop=parts.length==2?parts[1].trim():"متجر الهواتف";
+            boolean payments=parts[0].matches(".*[أا]قساط.*");
+            if(!shop.matches("[ء-غف-ي٠-٩0-9 ]{1,40}")){output.setText("اكتب اسم المتجر بالعربية حتى ٤٠ حرفاً");return;}
+            new AlertDialog.Builder(this).setTitle(shop)
+                .setMessage("إنشاء مشروع محلي للمخزون والمبيعات والفواتير والديون والتقارير"+(payments?" والأقساط":"")+
+                ". فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.")
+                .setNegativeButton("إلغاء",null).setPositiveButton("إنشاء ZIP",(dialog,i)->{
+                    try{save(payments?"phones-v2.zip":"phones-v1.zip","application/zip",projectZip(getAssets(),shop,true,payments));}
+                    catch(IOException e){notifySave("تعذر تجهيز المشروع");}
+                }).show();
+            return;
+        }
         if(!expr.equals(s))output.setText(calc(expr.replaceFirst("[؟?]$","").trim()));
         else if(s.startsWith("تذكر ")||s.startsWith("احفظ ")){
             String note="• "+s.substring(5).trim();
@@ -153,19 +168,26 @@ public final class DeviceActivity extends Activity {
     void invoice(String shop){
         if(!shop.matches("[ء-غف-ي٠-٩0-9 ]{1,40}")||shop.trim().isEmpty()){output.setText("اكتب اسم المتجر بالعربية فقط");return;}
         try{
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            try(ZipOutputStream zip=new ZipOutputStream(bytes)){
-                for(String name:new String[]{"index.html","tests.csv","calculator.wat"}){
-                    try(InputStream in=getAssets().open(name)){
-                        ByteArrayOutputStream src=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
-                        while((n=in.read(buf))!=-1)src.write(buf,0,n);
-                        zip.putNextEntry(new ZipEntry(name));
-                        zip.write(src.toString("UTF-8").replace("اسم المنشأة",shop).getBytes(UTF_8));zip.closeEntry();
-                    }
+            save("invoice.zip","application/zip",projectZip(getAssets(),shop,false,false));
+        }catch(IOException e){output.setText("تعذر تجهيز المشروع");}
+    }
+    static byte[] projectZip(android.content.res.AssetManager assets,String shop,boolean phones,boolean payments)throws IOException{
+        if(!shop.matches("[ء-غف-ي٠-٩0-9 ]{1,40}")||shop.trim().isEmpty())throw new IOException();
+        String[] files=phones?new String[]{"index.html","README.txt","test.cjs"}:new String[]{"index.html","tests.csv","calculator.wat"};
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try(ZipOutputStream zip=new ZipOutputStream(bytes)){
+            for(String name:files){
+                try(InputStream in=assets.open((phones?"shop/":"")+name)){
+                    ByteArrayOutputStream src=new ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
+                    while((n=in.read(buf))!=-1)src.write(buf,0,n);
+                    String content=src.toString("UTF-8").replace("اسم المنشأة",shop);
+                    if(phones&&payments)content=content.replace("const installments=false;","const installments=true;");
+                    zip.putNextEntry(new ZipEntry(name));
+                    zip.write(content.getBytes(UTF_8));zip.closeEntry();
                 }
             }
-            save("invoice.zip","application/zip",bytes.toByteArray());
-        }catch(IOException e){output.setText("تعذر تجهيز المشروع");}
+        }
+        return bytes.toByteArray();
     }
     void poster(String text){
         String[] lines=text.split("[|]",-1);

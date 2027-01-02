@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>اسم المنشأة • دفتر المبيعات</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#14374a;font:16px/1.65 system-ui,sans-serif}
+main{max-width:1050px;margin:auto;padding:22px}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:1.65rem}h2{font-size:1.15rem;margin-bottom:12px}small,label{color:#446375;font-size:.9rem}
+.stats,.forms{display:grid;gap:14px;margin:18px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+section,form,.stat{background:white;padding:20px;border:1px solid #dce6eb;border-radius:16px;min-width:0}
+.stat{color:#c4e7f3;background:#123d54;border:none}.stat:last-child{color:#d7fff6;background:#09685f}
+b{display:block;font-size:1.65rem;color:white;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+label{display:block;margin:10px 0}input,button,select,.pick{font:inherit;padding:9px 12px;border-radius:9px;border:1px solid #c9d6dc;color:inherit;background:white}
+input,select{display:block;width:100%;margin-top:3px;font-size:16px}button,.pick{cursor:pointer;border:none;background:#076d64;color:white}
+button:hover,.pick:hover{background:#114356}form button{width:100%;margin-top:auto}form{display:flex;flex-direction:column}
+section{margin-bottom:16px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
+td,th{padding:9px;border-bottom:1px solid #e3edf1}th{font-weight:500;color:#45667b}td button{padding:4px 10px}
+#notice{color:#993508;font-weight:600;position:sticky;top:0;background:#f3f6f8}
+#paper,[hidden]{display:none!important}@media print{main{display:none}#paper{display:block!important;white-space:pre-wrap;font-size:19px;padding:32px}}
+</style>
+<main>
+<header><div><small>دفتر المبيعات المحلي</small><h1 id="shop">اسم المنشأة</h1></div><div class="bar"><button id="backup">تصدير نسخة</button><button id="restore">استرجاع نسخة</button><input hidden type="file" accept=".json" id="file"></div></header>
+<p id="notice" role="alert"></p>
+<div class="stats"><div class="stat">إجمالي المبيعات<b id="total"></b></div><div class="stat">المقبوض<b id="received"></b></div><div class="stat">ذمم العملاء<b id="owed"></b></div></div>
+<div class="forms">
+<form id="stock"><h2>إضافة للمخزون</h2>
+<label>الطراز أو رمز الصنف<input id="model" required maxlength="72" placeholder="مثال • هاتف أزرق 128"></label>
+<label>عدد القطع<input id="count" required type="number" min="1" max="9999" value="1"></label>
+<label>سعر بيع القطعة<input id="price" required inputmode="decimal" placeholder="0.00"></label>
+<small>للتزويد اكتب نفس الاسم. يبقى سعر الفواتير السابقة ثابتاً.</small><button>إضافة القطع</button></form>
+<form id="sell"><h2>فاتورة بيع</h2>
+<label>الصنف المتاح<select id="product" required></select></label>
+<label>عدد القطع<input id="qty" type="number" min="1" max="9999" value="1" required></label>
+<label>العميل<input id="buyer" maxlength="72" placeholder="مطلوب عند البيع بالدين"></label>
+<label>المدفوع الآن<input id="paid" inputmode="decimal" placeholder="اتركه فارغاً للدفع الكامل"></label>
+<label id="plan">أقساط شهرية للمتبقي<input id="months" type="number" min="0" max="60" value="0" required></label>
+<output id="estimate"></output><button>تسجيل البيع</button></form>
+<form id="pay"><h2>تحصيل دين</h2><label>الفاتورة<select required id="debt"></select></label>
+<label>المبلغ المقبوض<input id="amount" required inputmode="decimal"></label><p id="schedule"></p><button>تسجيل الدفعة</button></form>
+</div>
+<section><h2>المخزون</h2><table><thead><tr><th>الطراز</th><th>المتبقي</th><th>سعر القطعة</th></tr></thead><tbody id="inventory"></tbody></table></section>
+<section><h2>الفواتير والذمم</h2><table><thead><tr><th>رقم</th><th>التاريخ</th><th>العميل</th><th>الصنف</th><th>العدد</th><th>الإجمالي</th><th>المتبقي</th><th>الفاتورة</th></tr></thead><tbody id="bills"></tbody></table></section>
+<section><h2>تقرير التحصيل اليومي</h2><table><thead><tr><th>اليوم</th><th>المبيعات</th><th>المقبوض مع الدفعات</th></tr></thead><tbody id="daily"></tbody></table></section>
+<small>البيانات محفوظة في هذا المتصفح فقط. صدّر نسخة احتياطية قبل نقل الملف أو مسح بيانات المتصفح. النسخة تحتوي بيانات العملاء، احفظها بمكان خاص.</small>
+</main><div id="paper"></div>
+<script id="ledger">
+"use strict";
+function check(ok,msg="بيانات غير صالحة"){if(!ok)throw Error(msg)}
+function money(value){
+ const s=String(value).trim().replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace("٫",".");
+ check(/^[0-9]{1,7}([.][0-9]{1,2})?$/.test(s),"أدخل قيمة موجبة أو صفراً بمنزلتين عشريتين كحد أقصى");
+ const [whole,part=""]=s.split(".");
+ return Number(whole)*100+Number(part.padEnd(2,"0"));
+}
+function ledger(events){
+ check(Array.isArray(events)&&events.length<=20000);
+ const items=new Map(),sales=[],days=new Map();
+ let total=0,received=0;
+ const integer=(v,limit)=>Number.isSafeInteger(v)&&v>=0&&v<=limit;
+ const name=s=>typeof s==="string"&&s.trim()===s&&s.length<=72&&!/[\x00-\x1f]/.test(s);
+ for(const e of events){
+  check(e&&typeof e.date==="string"&&/^\d{4}-\d\d-\d\d$/.test(e.date)&&new Date(e.date).toISOString().slice(0,10)===e.date);
+  const day=days.get(e.date)||{total:0,received:0};
+  days.set(e.date,day);
+  if(e.kind==="payment"){
+   check(integer(e.id,sales.length)&&e.id>0);
+   const sale=sales[e.id-1];
+   check(integer(e.amount,sale.balance)&&e.amount>0,"تحقق من مبلغ الدفعة والرصيد المتبقي");
+   sale.balance-=e.amount;sale.payments.push([e.date,e.amount]);
+   received+=e.amount;day.received+=e.amount;
+   continue;
+  }
+  check(name(e.model)&&e.model.length&&integer(e.qty,9999)&&e.qty>0,"تحقق من الطراز والعدد");
+  const item=items.get(e.model);
+  if(e.kind==="stock"){
+   check(integer(e.price,999999999)&&e.price>0,"أدخل سعر بيع أكبر من صفر");
+   items.set(e.model,{price:e.price,qty:(item?item.qty:0)+e.qty});continue;
+  }
+  check(e.kind==="sale"&&item&&item.qty>=e.qty,"المخزون غير كافٍ");
+  const value=item.price*e.qty;
+  check(integer(e.paid,value),"المدفوع أكبر من قيمة الفاتورة");
+  const balance=value-e.paid;
+  check(name(e.buyer)&&(!balance||e.buyer),"اكتب اسم العميل للبيع بالدين");
+  check(integer(e.months,Math.min(60,balance)),"تحقق من عدد الأقساط أو اجعله صفراً");
+  item.qty-=e.qty;total+=value;received+=e.paid;day.total+=value;day.received+=e.paid;
+  check(Number.isSafeInteger(total),"تجاوز المجموع الحد الآمن");
+  sales.push({...e,id:sales.length+1,value,balance,price:item.price,payments:[]});
+ }
+ return {items,sales,days,total,received};
+}
+function nextDue(s){
+ if(!s.months||!s.balance)return null;
+ const debt=s.value-s.paid, base=Math.floor(debt/s.months), extra=debt%s.months;
+ let paid=debt-s.balance;
+ for(let i=1;i<=s.months;i++){
+  const part=base+Number(i<=extra);
+  if(paid<part){
+   const [y,m,d]=s.date.split("-").map(Number);
+   const last=new Date(Date.UTC(y,m+i,0)).getUTCDate();
+   return {date:new Date(Date.UTC(y,m-1+i,Math.min(d,last))).toISOString().slice(0,10),amount:part-paid};
+  }
+  paid-=part;
+ }
+}
+</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),shop=$("shop").textContent;
+const installments=false; // edition
+$("plan").hidden=!installments;
+const key="phones/v1/"+shop;
+const fmt=v=>(v/100).toFixed(2);
+function today(){
+ const d=new Date();
+ return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+let raw,events,state;
+function message(text){$("notice").textContent=text}
+function attempt(fn){try{message("");fn()}catch(err){message(err.message||"تعذرت العملية")}}
+function row(table,values){
+ const tr=$(table).insertRow();
+ for(const v of values)tr.insertCell().textContent=v;
+ return tr;
+}
+function estimate(){
+ const item=state.items.get($("product").value);
+ $("estimate").textContent=item?"الإجمالي  "+fmt(item.price*Number($("qty").value)):"أضف صنفاً أولاً";
+}
+function schedule(){
+ const sale=state.sales[Number($("debt").value)-1],due=sale&&nextDue(sale);
+ $("schedule").textContent=due?"القسط التالي  "+fmt(due.amount)+" بتاريخ "+due.date:sale?"دين غير مجدول":"لا توجد ديون";
+}
+function printBill(s){
+ $("paper").textContent=[shop,"فاتورة رقم "+s.id+" • "+s.date,s.buyer||"نقدي",s.model+"   "+s.qty+" × "+fmt(s.price),
+ "الإجمالي  "+fmt(s.value),"دفعة أولى  "+fmt(s.paid),...s.payments.map(([d,p])=>d+"    "+fmt(p)),"المتبقي  "+fmt(s.balance)].join("\n");
+ window.print();
+}
+function draw(){
+ $("total").textContent=fmt(state.total);$("received").textContent=fmt(state.received);$("owed").textContent=fmt(state.total-state.received);
+ for(const id of ["inventory","bills","daily","product","debt"])$(id).replaceChildren();
+ for(const [name,item] of state.items){
+  row("inventory",[name,item.qty,fmt(item.price)]);
+  if(item.qty)$("product").add(new Option(name+" • "+item.qty,name));
+ }
+ for(const s of [...state.sales].reverse()){
+  const tr=row("bills",[s.id,s.date,s.buyer||"نقدي",s.model,s.qty,fmt(s.value),fmt(s.balance)]);
+  const print=document.createElement("button");print.textContent="طباعة";print.onclick=()=>printBill(s);tr.insertCell().append(print);
+  if(s.balance)$("debt").add(new Option("#"+s.id+" "+s.buyer+" • "+fmt(s.balance),s.id));
+ }
+ for(const [date,day] of [...state.days].sort((a,b)=>b[0].localeCompare(a[0])))row("daily",[date,fmt(day.total),fmt(day.received)]);
+ estimate();schedule();
+}
+function commit(list){
+ const next=ledger(list),body=JSON.stringify(list);
+ check(new Blob([body]).size<3900000,"صدّر البيانات، تجاوزت السعة المحلية");
+ check(raw!==undefined&&raw===localStorage.getItem(key),"تغيّرت البيانات. أعد تحميل الصفحة قبل المتابعة.");
+ localStorage.setItem(key,body);
+ raw=body;events=list;state=next;
+ draw();message("حُفظت العملية على الجهاز");
+}
+function bind(id,create){
+ $(id).onsubmit=event=>{
+  event.preventDefault();
+  attempt(()=>{
+   const entry=create();
+   commit([...events,{...entry,date:today()}]);
+   $(id).reset();estimate();schedule();
+  });
+ };
+}
+bind("stock",()=>({kind:"stock",model:$("model").value.trim(),qty:Number($("count").value),price:money($("price").value)}));
+bind("sell",()=>{
+ const model=$("product").value,qty=Number($("qty").value);
+ check(state.items.has(model),"اختر صنفاً");
+ return {kind:"sale",model,qty,buyer:$("buyer").value.trim(),months:installments?Number($("months").value):0,
+ paid:$("paid").value.trim()?money($("paid").value):state.items.get(model).price*qty};
+});
+bind("pay",()=>({kind:"payment",id:Number($("debt").value),amount:money($("amount").value)}));
+$("product").onchange=$("qty").oninput=estimate;$("debt").onchange=schedule;
+$("backup").onclick=()=>attempt(()=>{
+ check(events!==undefined);
+ const link=document.createElement("a");
+ const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,shop,events})],{type:"application/json"}));
+ link.href=url;link.download="phones-"+today()+".json";link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+});
+$("restore").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+ const file=e.target.files[0];e.target.value="";if(!file)return;
+ try{
+  check(file.size<=4000000,"الملف كبير جداً");
+  const data=JSON.parse(await file.text());
+  check(data.version===1&&data.shop===shop,"النسخة تخص متجراً أو إصداراً آخر");
+  const next=ledger(data.events);
+  check(installments||!next.sales.some(s=>s.months),"افتح إصدار الأقساط لاستعادة الملف");
+  if(confirm("استبدال البيانات الحالية بنسخة فيها "+next.sales.length+" فاتورة؟ صدّر نسخة من الحالية أولاً."))commit(data.events);
+ }catch(err){message("تعذّر الاسترجاع. "+err.message)}
+};
+window.addEventListener("storage",e=>{if(e.key===key||e.key===null)message("تغيّرت البيانات في نافذة أخرى. أعد التحميل.")});
+try{
+ raw=localStorage.getItem(key);events=JSON.parse(raw===null?"[]":raw);state=ledger(events);draw();
+}catch(e){
+ message("تعذّر فتح التخزين المحلي. افتح الملف في متصفح يدعم حفظ البيانات.");
+ for(const form of document.forms)form.querySelector("button").disabled=true;
+}
+</script></html>

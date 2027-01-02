@@ -12,7 +12,7 @@ using System.Linq;
 
 [assembly:System.Reflection.AssemblyVersion("0.3.0.1")]
 class Device : Form {
-    const string Help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. للفواتير اكتب اسم المتجر.";
+    const string Help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لمحل هواتف باسم النور».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
     readonly TextBox output=new TextBox {Multiline=true,ReadOnly=true,Text=Help,BackColor=Color.White,ScrollBars=ScrollBars.Vertical};
     readonly string notes=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishDevice","notes.dat");
@@ -102,6 +102,19 @@ class Device : Form {
     void Execute(){
         string s=prompt.Text.Trim();
         string expr=Regex.Replace(s,@"(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
+        if(Regex.IsMatch(s,@"(?:محل|متجر) (?:ال)?(?:هواتف|تليفونات|جوالات|موبايلات)")){
+            var parts=Regex.Split(s," باسم ");
+            string shop=parts.Length==2?parts[1].Trim():"متجر الهواتف";
+            if(parts.Length>2||!Regex.IsMatch(shop,@"\A[ء-غف-ي٠-٩0-9 ]{1,40}\z")){
+                output.Text="اكتب اسم المتجر بالعربية حتى ٤٠ حرفاً";return;
+            }
+            bool payments=Regex.IsMatch(parts[0],"[أا]قساط");
+            if(MessageBox.Show(this,"إنشاء مشروع محلي للمخزون والمبيعات والفواتير والديون والتقارير"+(payments?" والأقساط":"")+
+                ". فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.",
+                shop,MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK)
+                Save(payments?"phones-v2.zip":"phones-v1.zip",InvoiceZip(shop,true,payments));
+            return;
+        }
         if(expr!=s)output.Text=Calc(Regex.Replace(expr,"[؟?]$","").Trim());
         else if(s.StartsWith("قائمة "))output.Text=String.Join(Environment.NewLine,Regex.Split(s.Substring(6),"[،,;؛\\n]").Where(x=>x.Trim()!="").Select(x=>"☐ "+x.Trim()));
         else if(s.StartsWith("تذكر ")||s.StartsWith("احفظ ")){
@@ -196,13 +209,19 @@ class Device : Form {
         if(!Regex.IsMatch(shop,@"\A[ء-غف-ي٠-٩0-9 ]{1,40}\z")){output.Text="اكتب اسم المتجر بالعربية فقط";return;}
         Save("invoice.zip",InvoiceZip(shop));
     }
-    static byte[] InvoiceZip(string shop){
+    static byte[] InvoiceZip(string shop,bool phones=false,bool payments=false){
+        if(!Regex.IsMatch(shop,@"\A[ء-غف-ي٠-٩0-9 ]{1,40}\z")||shop.Trim().Length==0)throw new ArgumentException();
+        string[] files=phones?new[]{"index.html","README.txt","test.cjs"}:new[]{"index.html","calculator.wat","tests.csv"};
         using(var output=new MemoryStream()){
             using(var zip=new ZipArchive(output,ZipArchiveMode.Create,true)){
-                foreach(string name in new[]{"index.html","calculator.wat","tests.csv"}){
-                    using(var reader=new StreamReader(typeof(Device).Assembly.GetManifestResourceStream(name),Encoding.UTF8))
+                foreach(string name in files){
+                    using(var reader=new StreamReader(typeof(Device).Assembly.GetManifestResourceStream((phones?"shop.":"")+name),Encoding.UTF8))
                     using(var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false)))
-                        writer.Write(reader.ReadToEnd().Replace("اسم المنشأة",shop));
+                    {
+                        string content=reader.ReadToEnd().Replace("اسم المنشأة",shop);
+                        if(phones&&payments)content=content.Replace("const installments=false;","const installments=true;");
+                        writer.Write(content);
+                    }
                 }
             }
             return output.ToArray();
@@ -258,6 +277,13 @@ class Device : Form {
                 app.prompt.Text="احسب ١٢ × ٥";app.Execute();
                 if(app.output.Text!="60"||Calc("1/0")!="القسمة على صفر غير ممكنة")return 1;
                 if(Render(new[]{"متجر الورد","خصم ٢٠٪","اطلب اليوم"}).Length<1000)return 2;
+                foreach(bool payments in new[]{false,true}){
+                    using(var z=new ZipArchive(new MemoryStream(InvoiceZip("متجر النور",true,payments)),ZipArchiveMode.Read))
+                    using(var reader=new StreamReader(z.GetEntry("index.html").Open())){
+                        string content=reader.ReadToEnd();
+                        if(z.Entries.Count!=3||!content.Contains("متجر النور")||!content.Contains("const installments="+(payments?"true":"false")+";"))return 8;
+                    }
+                }
                 using(var z=new ZipArchive(new MemoryStream(InvoiceZip("متجر الورد")),ZipArchiveMode.Read))
                     if(z.Entries.Count!=3||z.GetEntry("index.html")==null)return 3;
             }

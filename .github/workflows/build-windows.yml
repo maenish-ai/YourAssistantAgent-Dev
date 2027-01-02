@@ -38,7 +38,7 @@ jobs:
         working-directory: windows
         run: |
           $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $compiler /codepage:65001 /target:winexe /out:Device.exe /reference:Microsoft.CSharp.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.IO.Compression.dll /resource:../cloud/app/src/main/assets/index.html,index.html /resource:../cloud/app/src/main/assets/tests.csv,tests.csv /resource:../cloud/app/src/main/assets/calculator.wat,calculator.wat Device.cs
+          & $compiler /codepage:65001 /target:winexe /out:Device.exe /reference:Microsoft.CSharp.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.IO.Compression.dll /resource:../cloud/app/src/main/assets/index.html,index.html /resource:../cloud/app/src/main/assets/tests.csv,tests.csv /resource:../cloud/app/src/main/assets/calculator.wat,calculator.wat /resource:../cloud/app/src/device/assets/shop/index.html,shop.index.html /resource:../cloud/app/src/device/assets/shop/README.txt,shop.README.txt /resource:../cloud/app/src/device/assets/shop/test.cjs,shop.test.cjs Device.cs
           if ($LASTEXITCODE) { throw 'Device compilation failed' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" device.iss
           if ($LASTEXITCODE) { throw 'Device setup failed' }
