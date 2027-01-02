@@ -34,6 +34,26 @@ jobs:
         timeout-minutes: 3
         working-directory: windows
         run: ./verify.ps1
+      - name: Install and exercise standalone Windows build
+        working-directory: windows
+        run: |
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $compiler /codepage:65001 /target:winexe /out:Device.exe /reference:Microsoft.CSharp.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll /reference:System.IO.Compression.dll /resource:../cloud/app/src/main/assets/index.html,index.html /resource:../cloud/app/src/main/assets/tests.csv,tests.csv /resource:../cloud/app/src/main/assets/calculator.wat,calculator.wat Device.cs
+          if ($LASTEXITCODE) { throw 'Device compilation failed' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" device.iss
+          if ($LASTEXITCODE) { throw 'Device setup failed' }
+          $setup = (Get-Item local-out\*.exe).FullName
+          if ((Start-Process $setup -ArgumentList '/VERYSILENT /NORESTART /CURRENTUSER' -Wait -PassThru).ExitCode) { throw 'Install failed' }
+          $app = "$env:LOCALAPPDATA\Programs\MaenishDevice\Device.exe"
+          if ((Start-Process $app -ArgumentList '--smoke' -Wait -PassThru).ExitCode) { throw 'Local smoke failed' }
+          (Get-FileHash $setup).Hash | Set-Content -Encoding ascii local-out/SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        if: github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.event_name == 'push' && github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[device-kit]')
+        with:
+          name: Local-Windows
+          retention-days: 1
+          if-no-files-found: error
+          path: windows/local-out/
       - uses: actions/upload-artifact@v7
         if: github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main'
         with:

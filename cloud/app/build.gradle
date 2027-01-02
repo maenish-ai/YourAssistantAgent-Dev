@@ -22,3 +22,30 @@ android {
     }
 }
 dependencies { androidTestImplementation 'androidx.test:core:1.6.1'; androidTestImplementation 'androidx.test:runner:1.6.2' }
+
+// Isolated build. No cloud activity, server settings, permissions or test CA.
+if (project.hasProperty('deviceOnly')) {
+    layout.buildDirectory.set(file("build/device"))
+    android {
+        defaultConfig {
+            applicationId 'ai.maenish.device'
+            versionName '0.3.0-local.1'
+            versionCode 29
+        }
+        sourceSets {
+            androidTest.java.srcDirs = ["src/deviceTest/java"]
+            main {
+                manifest.srcFile 'src/device/AndroidManifest.xml'
+                java.srcDirs = ['src/device/java']
+                res.srcDirs = []
+            }
+        }
+        buildTypes {
+            release {
+                applicationIdSuffix '.preview'
+                signingConfig signingConfigs.debug
+                resValue 'string', 'app_name', 'مساعدي المحلي'
+            }
+        }
+    }
+}

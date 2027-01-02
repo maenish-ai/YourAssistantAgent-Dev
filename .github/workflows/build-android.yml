@@ -118,6 +118,10 @@ jobs:
           echo no | avdmanager create avd -f -n cloudtest -k "system-images;android-35;google_apis;x86_64" -d pixel_2 -p "$ANDROID_AVD_HOME/cloudtest.avd"
           adb start-server
           nohup emulator -avd cloudtest -memory 2048 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          gradle --no-daemon -PdeviceOnly :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir -p local-out
+          cp app/build/device/outputs/apk/release/app-release.apk local-out/Maenish-0.3.0-local.1.apk
+          (cd local-out && sha256sum *.apk > SHA256SUMS)
           gradle --no-daemon :app:assembleDebug :app:assembleRelease
           mkdir delivery
           cp app/build/outputs/apk/debug/app-debug.apk delivery/
@@ -137,6 +141,17 @@ jobs:
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
           done
+          adb shell input keyevent 82
+          adb install -r local-out/Maenish-0.3.0-local.1.apk
+          adb shell dumpsys package ai.maenish.device.preview > "$RUNNER_TEMP/device-package.txt"
+          grep -F 'versionName=0.3.0-local.1' "$RUNNER_TEMP/device-package.txt"
+          if grep -F 'android.permission.INTERNET' "$RUNNER_TEMP/device-package.txt"; then exit 1; fi
+          adb shell am start -W -n ai.maenish.device.preview/ai.maenish.device.DeviceActivity | grep 'Status: ok'
+          adb install -r app/build/device/outputs/apk/debug/app-debug.apk
+          adb install -r app/build/device/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w -e class ai.maenish.device.DeviceTest ai.maenish.device.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/device-test.log"
+          grep -F 'OK (1 test)' "$RUNNER_TEMP/device-test.log"
+          adb shell am force-stop ai.maenish.device.preview
           adb reverse tcp:8787 tcp:8787
           adb reverse tcp:8788 tcp:8788
           adb reverse tcp:8789 tcp:8789
@@ -196,6 +211,13 @@ jobs:
           cd delivery
           if unzip -Z1 app-debug.apk | grep loopback; then exit 1; fi
           sha256sum app-debug.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        if: github.repository == 'maenish-ai/YourAssistantAgent-Dev' && github.event_name == 'push' && github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[device-kit]')
+        with:
+          name: Local-Android
+          retention-days: 1
+          if-no-files-found: error
+          path: cloud/local-out/
       - uses: actions/upload-artifact@v7
         if: github.repository == 'maenish-ai/YourAssistantAgent' && github.ref == 'refs/heads/main'
         with:

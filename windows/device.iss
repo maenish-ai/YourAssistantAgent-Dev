@@ -1,0 +1,14 @@
+[Setup]
+AppId=MaenishDeviceAssistant
+AppName=Maenish Local
+AppVersion=0.3.0-local.1
+DefaultDirName={localappdata}\Programs\MaenishDevice
+PrivilegesRequired=lowest
+OutputDir=local-out
+OutputBaseFilename=Maenish-0.3.0-local.1-Setup
+UninstallDisplayIcon={app}\Device.exe
+[Files]
+Source: "Device.exe"; DestDir: "{app}"; Flags: ignoreversion
+[Icons]
+Name: "{userprograms}\Maenish Local"; Filename: "{app}\Device.exe"
+Name: "{userdesktop}\Maenish Local"; Filename: "{app}\Device.exe"
