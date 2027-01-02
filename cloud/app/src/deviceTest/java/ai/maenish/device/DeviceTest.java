@@ -44,6 +44,7 @@ public class DeviceTest {
         catch(java.io.IOException expected){}
     }
     @Test public void offline() {
+        assertEquals("شراء هاتف أحمد",DeviceActivity.findNotes("شراء هاتف أحمد\nشراء شاحن","احمد هاتف"));
         assertEquals("20",DeviceActivity.calc("(٢ + ٣) × ٤"));
         assertEquals("30",DeviceActivity.calc("١٥٪ من ٢٠٠"));
         assertEquals("تأكد من الأرقام والأقواس والعمليات",DeviceActivity.calc("abs(1)"));

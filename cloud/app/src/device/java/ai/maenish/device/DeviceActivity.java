@@ -131,24 +131,29 @@ public final class DeviceActivity extends Activity {
         }catch(ArithmeticException e){return "القسمة على صفر غير ممكنة";}
         catch(IllegalArgumentException e){return "تأكد من الأرقام والأقواس والعمليات";}
     }
+    static String fold(String text){
+        return text.replaceAll("[ـً-ٰٟ]","").replaceAll("[أإآٱ]","ا").replace('ى','ي').toLowerCase(java.util.Locale.ROOT);
+    }
+    static String findNotes(String notes,String query){
+        java.util.Set<String> terms=new java.util.LinkedHashSet<>();
+        for(String word:fold(query).split("\\s+"))if(!word.isEmpty())terms.add(word);
+        if(terms.isEmpty()||terms.size()>8)return "أدخل من كلمة إلى ثماني كلمات";
+        StringBuilder result=new StringBuilder();
+        int count=0;
+        for(String line:notes.split("\n")){
+            String text=fold(line);
+            boolean matched=true;
+            for(String word:terms)if(!text.contains(word)){matched=false;break;}
+            if(matched){
+                result.append(line.trim()).append("\n");
+                if(++count==30)break;
+            }
+        }
+        return count==0?"لم أجد ملاحظة مطابقة":result.toString().trim();
+    }
     void execute(){
         String s=text();
         String expr=s.replaceFirst("(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
-        if(s.matches(".*(?:محل|متجر) (?:ال)?(?:هواتف|تليفونات|جوالات|موبايلات).*")){
-            String[] parts=s.split(" باسم ",-1);
-            if(parts.length>2){output.setText("حدد اسماً واحداً للمتجر");return;}
-            String shop=parts.length==2?parts[1].trim():"متجر الهواتف";
-            boolean payments=parts[0].matches(".*[أا]قساط.*");
-            if(!shop.matches("[ء-غف-ي٠-٩0-9 ]{1,40}")){output.setText("اكتب اسم المتجر بالعربية حتى ٤٠ حرفاً");return;}
-            new AlertDialog.Builder(this).setTitle(shop)
-                .setMessage("إنشاء مشروع محلي للمخزون والمبيعات والفواتير والديون والتقارير"+(payments?" والأقساط":"")+
-                ". فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.")
-                .setNegativeButton("إلغاء",null).setPositiveButton("إنشاء ZIP",(dialog,i)->{
-                    try{save(payments?"phones-v2.zip":"phones-v1.zip","application/zip",projectZip(getAssets(),shop,true,payments));}
-                    catch(IOException e){notifySave("تعذر تجهيز المشروع");}
-                }).show();
-            return;
-        }
         if(!expr.equals(s))output.setText(calc(expr.replaceFirst("[؟?]$","").trim()));
         else if(s.startsWith("تذكر ")||s.startsWith("احفظ ")){
             String note="• "+s.substring(5).trim();
@@ -163,6 +168,22 @@ public final class DeviceActivity extends Activity {
             output.setText(b.toString());
         } else if(s.startsWith("فواتير ")) invoice(s.substring(7).trim());
         else if(s.startsWith("إعلان "))poster(s.substring(6).trim());
+        else if(s.startsWith("ابحث في ملاحظاتي "))output.setText(findNotes(memory.getString("list",""),s.substring("ابحث في ملاحظاتي ".length()).trim()));
+        else if(s.matches(".*(?:محل|متجر) (?:ال)?(?:هواتف|تليفونات|جوالات|موبايلات).*")){
+            String[] parts=s.split(" باسم ",-1);
+            if(parts.length>2){output.setText("حدد اسماً واحداً للمتجر");return;}
+            String shop=parts.length==2?parts[1].trim():"متجر الهواتف";
+            boolean payments=parts[0].matches(".*[أا]قساط.*");
+            if(!shop.matches("[ء-غف-ي٠-٩0-9 ]{1,40}")){output.setText("اكتب اسم المتجر بالعربية حتى ٤٠ حرفاً");return;}
+            new AlertDialog.Builder(this).setTitle(shop)
+                .setMessage("إنشاء مشروع محلي للمخزون والمبيعات والفواتير والديون والتقارير"+(payments?" والأقساط":"")+
+                ". فك الضغط في مجلد جديد وافتح index.html. لن تُنقل بيانات متجر سابق إلا باسترجاع نسخة JSON.")
+                .setNegativeButton("إلغاء",null).setPositiveButton("إنشاء ZIP",(dialog,i)->{
+                    try{save(payments?"phones-v2.zip":"phones-v1.zip","application/zip",projectZip(getAssets(),shop,true,payments));}
+                    catch(IOException e){notifySave("تعذر تجهيز المشروع");}
+                }).show();
+            return;
+        }
         else output.setText(help);
     }
     void invoice(String shop){

@@ -99,10 +99,33 @@ class Device : Form {
             ShowNotes();
         }
     }
+    static string Fold(string s){
+        return Regex.Replace(Regex.Replace(s,"[ـً-ٰٟ]",""),"[أإآٱ]","ا").Replace('ى','ي').ToLowerInvariant();
+    }
+    static string FindNotes(string notes,string query){
+        var terms=Regex.Split(Fold(query),"\\s+").Where(x=>x.Length!=0).Distinct().Take(9).ToArray();
+        if(terms.Length==0||terms.Length>8)return "أدخل من كلمة إلى ثماني كلمات";
+        var hits=notes.Split('\n').Where(line=>{
+            string text=Fold(line);
+            return terms.All(term=>text.Contains(term));
+        }).Select(x=>x.Trim()).Take(30).ToArray();
+        return hits.Length==0?"لم أجد ملاحظة مطابقة":String.Join(Environment.NewLine,hits);
+    }
     void Execute(){
         string s=prompt.Text.Trim();
         string expr=Regex.Replace(s,@"(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
-        if(Regex.IsMatch(s,@"(?:محل|متجر) (?:ال)?(?:هواتف|تليفونات|جوالات|موبايلات)")){
+        if(expr!=s)output.Text=Calc(Regex.Replace(expr,"[؟?]$","").Trim());
+        else if(s.StartsWith("قائمة "))output.Text=String.Join(Environment.NewLine,Regex.Split(s.Substring(6),"[،,;؛\\n]").Where(x=>x.Trim()!="").Select(x=>"☐ "+x.Trim()));
+        else if(s.StartsWith("تذكر ")||s.StartsWith("احفظ ")){
+            string note="• "+s.Substring(5).Trim(), all=note+Environment.NewLine+ReadNotes();
+            if(all.Length>60000){output.Text="الملاحظات ممتلئة. احفظها في ملف قبل المسح.";return;}
+            WriteNotes(all);
+            prompt.Clear();output.Text="حُفظت على الجهاز\r\n"+note;
+        }else if(s=="ملاحظاتي")ShowNotes();
+        else if(s.StartsWith("إعلان "))Poster(s.Substring(6).Trim());
+        else if(s.StartsWith("فواتير "))Invoice(s.Substring(7).Trim());
+        else if(s.StartsWith("ابحث في ملاحظاتي "))output.Text=FindNotes(ReadNotes(),s.Substring("ابحث في ملاحظاتي ".Length).Trim());
+        else if(Regex.IsMatch(s,@"(?:محل|متجر) (?:ال)?(?:هواتف|تليفونات|جوالات|موبايلات)")){
             var parts=Regex.Split(s," باسم ");
             string shop=parts.Length==2?parts[1].Trim():"متجر الهواتف";
             if(parts.Length>2||!Regex.IsMatch(shop,@"\A[ء-غف-ي٠-٩0-9 ]{1,40}\z")){
@@ -115,16 +138,6 @@ class Device : Form {
                 Save(payments?"phones-v2.zip":"phones-v1.zip",InvoiceZip(shop,true,payments));
             return;
         }
-        if(expr!=s)output.Text=Calc(Regex.Replace(expr,"[؟?]$","").Trim());
-        else if(s.StartsWith("قائمة "))output.Text=String.Join(Environment.NewLine,Regex.Split(s.Substring(6),"[،,;؛\\n]").Where(x=>x.Trim()!="").Select(x=>"☐ "+x.Trim()));
-        else if(s.StartsWith("تذكر ")||s.StartsWith("احفظ ")){
-            string note="• "+s.Substring(5).Trim(), all=note+Environment.NewLine+ReadNotes();
-            if(all.Length>60000){output.Text="الملاحظات ممتلئة. احفظها في ملف قبل المسح.";return;}
-            WriteNotes(all);
-            prompt.Clear();output.Text="حُفظت على الجهاز\r\n"+note;
-        }else if(s=="ملاحظاتي")ShowNotes();
-        else if(s.StartsWith("إعلان "))Poster(s.Substring(6).Trim());
-        else if(s.StartsWith("فواتير "))Invoice(s.Substring(7).Trim());
         else output.Text=Help;
     }
     // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
@@ -267,6 +280,7 @@ class Device : Form {
                     try{using(var invalid=new MemoryStream(bad))DecodeNotes(invalid);return 7;}
                     catch(InvalidDataException){}catch(DecoderFallbackException){}
                 }
+                if(FindNotes("شراء هاتف أحمد\nشراء شاحن","احمد هاتف")!="شراء هاتف أحمد")return 9;
                 byte[] sample={1,2,3};
                 using(var exact=new MemoryStream(sample))
                 using(var extra=new MemoryStream(new byte[]{1,2,3,4}))
