@@ -53,7 +53,8 @@ class Device : Form {
     void ShowNotes(){string s=ReadNotes();output.Text=s==""?"لا توجد ملاحظات":s;}
     void Execute(){
         string s=prompt.Text.Trim();
-        if(s.StartsWith("احسب "))output.Text=Calc(s.Substring(5).Trim());
+        string expr=Regex.Replace(s,@"(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
+        if(expr!=s)output.Text=Calc(Regex.Replace(expr,"[؟?]$","").Trim());
         else if(s.StartsWith("قائمة "))output.Text=String.Join(Environment.NewLine,Regex.Split(s.Substring(6),"[،,;؛\\n]").Where(x=>x.Trim()!="").Select(x=>"☐ "+x.Trim()));
         else if(s.StartsWith("تذكر ")||s.StartsWith("احفظ ")){
             string note="• "+s.Substring(5).Trim(), all=note+Environment.NewLine+ReadNotes();
@@ -70,24 +71,81 @@ class Device : Form {
         else if(s.StartsWith("فواتير "))Invoice(s.Substring(7).Trim());
         else output.Text=Help;
     }
-    static string Calc(string text){
-        string s=Regex.Replace(text.Replace('٫','.'),@"\d",m=>Char.GetNumericValue(m.Value[0]).ToString(CultureInfo.InvariantCulture));
-        Match m1=Regex.Match(s,@"\A(-?[0-9]{1,14}(?:[.][0-9]{1,6})?) *([-+*/×÷]) *(-?[0-9]{1,14}(?:[.][0-9]{1,6})?)\z");
-        if(!m1.Success)return "مثال للحساب  25 × 4";
-        decimal a=Decimal.Parse(m1.Groups[1].Value,CultureInfo.InvariantCulture), b=Decimal.Parse(m1.Groups[3].Value,CultureInfo.InvariantCulture),r;
-        switch(m1.Groups[2].Value){
-            case "+":r=a+b;break;
-            case "-":r=a-b;break;
-            case "×":case "*":r=a*b;break;
-            default:if(b==0)return "القسمة على صفر غير ممكنة";r=Math.Round(a/b,10,MidpointRounding.AwayFromZero);break;
+    // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
+    sealed class Arithmetic {
+        readonly string source;
+        public int pos;
+        public Arithmetic(string s){source=s;}
+        public bool take(char c){
+            while(pos<source.Length && source[pos]==' ')pos++;
+            if(pos==source.Length || source[pos]!=c)return false;
+            pos++;return true;
         }
-        return r.ToString("0.############################",CultureInfo.InvariantCulture);
+        public decimal sum(){
+            decimal value=product();
+            for(;;){
+                if(take('+'))value=value+product();
+                else if(take('-'))value=value-product();
+                else return value;
+            }
+        }
+        decimal product(){
+            decimal value=atom();
+            for(;;){
+                if(take('*'))value=value*atom();
+                else if(take('/')){
+                    decimal denominator=atom();
+                    if(denominator==0)throw new DivideByZeroException();
+                    value=value/denominator;
+                }else return value;
+            }
+        }
+        decimal atom(){
+            if(take('+'))return atom();
+            if(take('-'))return -atom();
+            if(take('(')){
+                decimal n=sum();
+                if(!take(')'))throw new FormatException();
+                return n;
+            }
+            int start=pos;
+            while(pos<source.Length && "0123456789.".IndexOf(source[pos])>=0)pos++;
+            if(start==pos || pos-start>20)throw new FormatException();
+            return decimal.Parse(source.Substring(start,pos-start),CultureInfo.InvariantCulture);
+        }
+    }
+    static string Calc(string text){
+        if(text.Length>160)return "التعبير طويل";
+        string s=Regex.Replace(text.Replace('٫','.').Replace('×','*').Replace('÷','/').Replace('−','-').Replace('٪','%').Replace('\t',' '),@"\d",m=>Char.GetNumericValue(m.Value[0]).ToString(CultureInfo.InvariantCulture));
+        s=Regex.Replace(s,@"(?i)^([+-]?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)) *% *(?:من|of) +([+-]?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+))$","($1/100)*($2)");
+        try{
+            var a=new Arithmetic(s);
+            decimal result=a.sum();
+            a.take(' ');
+            if(a.pos!=s.Length)throw new FormatException();
+            return Math.Round(result,10,MidpointRounding.AwayFromZero).ToString("0.##########",CultureInfo.InvariantCulture);
+        }catch(DivideByZeroException){return "القسمة على صفر غير ممكنة";}
+        catch(OverflowException){return "النتيجة أكبر من النطاق المتاح";}
+        catch(FormatException){return "تأكد من الأرقام والأقواس والعمليات";}
+    }
+    static bool Matches(Stream saved,byte[] expected){
+        byte[] buffer=new byte[8192];
+        int offset=0;
+        while(offset<expected.Length){
+            int n=saved.Read(buffer,0,Math.Min(buffer.Length,expected.Length-offset));
+            if(n<=0)return false;
+            for(int i=0;i<n;i++)if(buffer[i]!=expected[offset+i])return false;
+            offset+=n;
+        }
+        return saved.ReadByte()==-1;
     }
     void Save(string name,byte[] bytes){
         using(var picker=new SaveFileDialog{FileName=name,Filter="File (*"+Path.GetExtension(name)+")|*"+Path.GetExtension(name)}){
             if(picker.ShowDialog(this)!=DialogResult.OK)return;
             File.WriteAllBytes(picker.FileName,bytes);
-            if(!File.ReadAllBytes(picker.FileName).SequenceEqual(bytes))throw new IOException();
+            using(var saved=File.OpenRead(picker.FileName)){
+                if(!Matches(saved,bytes))throw new IOException();
+            }
             MessageBox.Show("تم الحفظ والتحقق من الملف");
         }
     }
@@ -141,6 +199,13 @@ class Device : Form {
         Application.EnableVisualStyles();
         if(args.Contains("--smoke")){
             using(var app=new Device()){
+                byte[] sample={1,2,3};
+                using(var exact=new MemoryStream(sample))
+                using(var extra=new MemoryStream(new byte[]{1,2,3,4}))
+                using(var shortFile=new MemoryStream(new byte[]{1,2}))
+                    if(!Matches(exact,sample)||Matches(extra,sample)||Matches(shortFile,sample))return 4;
+                app.prompt.Text="قديش بيطلع ١٥٪ من ٢٠٠؟";app.Execute();
+                if(app.output.Text!="30"||Calc("(٢ + ٣) × ٤")!="20")return 5;
                 app.prompt.Text="احسب ١٢ × ٥";app.Execute();
                 if(app.output.Text!="60"||Calc("1/0")!="القسمة على صفر غير ممكنة")return 1;
                 if(Render(new[]{"متجر الورد","خصم ٢٠٪","اطلب اليوم"}).Length<1000)return 2;

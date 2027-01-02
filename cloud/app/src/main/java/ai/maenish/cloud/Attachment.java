@@ -4,10 +4,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
-final class Attachment {
+public final class Attachment {
     static final int LIMIT=4*1024*1024;
 
-    static boolean matches(InputStream input, byte[] expected) throws IOException {
+    public static boolean matches(InputStream input, byte[] expected) throws IOException {
         if (input==null || expected.length==0 || expected.length>LIMIT) return false;
         byte[] block=new byte[8192];
         for(int offset=0; offset<expected.length;) {

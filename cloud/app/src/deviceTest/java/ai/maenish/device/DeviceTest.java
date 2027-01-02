@@ -5,7 +5,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DeviceTest {
+    @Test public void verifySavedBytes() throws Exception {
+        byte[] expected={1,2,3};
+        for(byte[] actual:new byte[][]{expected,{1,2},{1,2,3,4},{1,2,4}}){
+            assertEquals(actual==expected,ai.maenish.cloud.Attachment.matches(
+                new java.io.ByteArrayInputStream(actual),expected));
+        }
+    }
     @Test public void offline() {
+        assertEquals("20",DeviceActivity.calc("(٢ + ٣) × ٤"));
+        assertEquals("30",DeviceActivity.calc("١٥٪ من ٢٠٠"));
+        assertEquals("تأكد من الأرقام والأقواس والعمليات",DeviceActivity.calc("abs(1)"));
         assertEquals("60",DeviceActivity.calc("١٢ × ٥"));
         assertEquals("3.75",DeviceActivity.calc("٧٫٥ / ٢"));
         assertEquals("القسمة على صفر غير ممكنة",DeviceActivity.calc("5/0"));

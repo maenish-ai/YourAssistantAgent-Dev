@@ -36,7 +36,8 @@ if (project.hasProperty('deviceOnly')) {
             androidTest.java.srcDirs = ["src/deviceTest/java"]
             main {
                 manifest.srcFile 'src/device/AndroidManifest.xml'
-                java.srcDirs = ['src/device/java']
+                java.srcDirs = ['src/device/java', 'src/main/java']
+                java.include 'ai/maenish/device/**', 'ai/maenish/cloud/Attachment.java'
                 res.srcDirs = []
             }
         }

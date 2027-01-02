@@ -1,5 +1,6 @@
 package ai.maenish.device;
 
+import ai.maenish.cloud.Attachment;
 import android.app.*;
 import android.os.Bundle;
 import android.content.*;
@@ -18,6 +19,16 @@ public final class DeviceActivity extends Activity {
     TextView output;
     SharedPreferences memory;
     byte[] pending;
+    private final java.util.concurrent.ExecutorService saves=java.util.concurrent.Executors.newSingleThreadExecutor();
+    @Override protected void onDestroy(){
+        saves.shutdown();
+        super.onDestroy();
+    }
+    private void notifySave(String message){
+        runOnUiThread(()->{
+            if(!isFinishing() && !isDestroyed())Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+        });
+    }
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     <T extends TextView> T add(T v,String label,int size,int bg){
         v.setText(label); v.setTextSize(size);
@@ -57,24 +68,68 @@ public final class DeviceActivity extends Activity {
             }).show());
     }
     static final String help="جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. للفواتير اكتب اسم المتجر.";
-    static String calc(String s){
-        StringBuilder b=new StringBuilder();
-        for(char c:s.toCharArray()) b.append(Character.isDigit(c)?Character.forDigit(Character.digit(c,10),10):c);
-        Matcher m=Pattern.compile("(-?[0-9]{1,14}(?:[.][0-9]{1,6})?) *([-+*/×÷]) *(-?[0-9]{1,14}(?:[.][0-9]{1,6})?)").matcher(b.toString().replace('٫','.'));
-        if(!m.matches()) return "مثال للحساب  25 × 4";
-        BigDecimal a=new BigDecimal(m.group(1)), v=new BigDecimal(m.group(3)),r;
-        switch(m.group(2)){
-            case "+":r=a.add(v);break;
-            case "-":r=a.subtract(v);break;
-            case "*":case "×":r=a.multiply(v);break;
-            default:if(v.signum()==0)return "القسمة على صفر غير ممكنة";
-                r=a.divide(v,10,RoundingMode.HALF_UP);
+    // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
+    static final class Arithmetic {
+        final String source;
+        int pos;
+        Arithmetic(String s){source=s;}
+        boolean take(char c){
+            while(pos<source.length() && source.charAt(pos)==' ')pos++;
+            if(pos==source.length() || source.charAt(pos)!=c)return false;
+            pos++;return true;
         }
-        return r.stripTrailingZeros().toPlainString();
+        BigDecimal sum(){
+            BigDecimal value=product();
+            for(;;){
+                if(take('+'))value=value.add(product(),MathContext.DECIMAL128);
+                else if(take('-'))value=value.subtract(product(),MathContext.DECIMAL128);
+                else return value;
+            }
+        }
+        BigDecimal product(){
+            BigDecimal value=atom();
+            for(;;){
+                if(take('*'))value=value.multiply(atom(),MathContext.DECIMAL128);
+                else if(take('/')){
+                    BigDecimal denominator=atom();
+                    if(denominator.signum()==0)throw new ArithmeticException();
+                    value=value.divide(denominator,MathContext.DECIMAL128);
+                }else return value;
+            }
+        }
+        BigDecimal atom(){
+            if(take('+'))return atom();
+            if(take('-'))return atom().negate();
+            if(take('(')){
+                BigDecimal n=sum();
+                if(!take(')'))throw new IllegalArgumentException();
+                return n;
+            }
+            int start=pos;
+            while(pos<source.length() && "0123456789.".indexOf(source.charAt(pos))>=0)pos++;
+            if(start==pos || pos-start>20)throw new IllegalArgumentException();
+            return new BigDecimal(source.substring(start,pos));
+        }
+    }
+    static String calc(String s){
+        if(s.length()>160)return "التعبير طويل";
+        StringBuilder b=new StringBuilder();
+        for(char c:s.toCharArray())b.append(Character.isDigit(c)?Character.forDigit(Character.digit(c,10),10):c);
+        String normalized=b.toString().replace('٫','.').replace('×','*').replace('÷','/').replace('−','-').replace('٪','%').replace('\t',' ');
+        normalized=normalized.replaceFirst("(?i)^([+-]?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)) *% *(?:من|of) +([+-]?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+))$","($1/100)*($2)");
+        Arithmetic a=new Arithmetic(normalized);
+        try{
+            BigDecimal result=a.sum();
+            a.take(' ');
+            if(a.pos!=normalized.length())throw new IllegalArgumentException();
+            return result.setScale(10,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+        }catch(ArithmeticException e){return "القسمة على صفر غير ممكنة";}
+        catch(IllegalArgumentException e){return "تأكد من الأرقام والأقواس والعمليات";}
     }
     void execute(){
         String s=text();
-        if(s.startsWith("احسب "))output.setText(calc(s.substring(5).trim()));
+        String expr=s.replaceFirst("(?i)^(?:احسب(?: +لي)?|أحسب(?: +لي)?|كم +يساوي|قديش +بيطلع|calculate|/calc|/احسب) +","");
+        if(!expr.equals(s))output.setText(calc(expr.replaceFirst("[؟?]$","").trim()));
         else if(s.startsWith("تذكر ")||s.startsWith("احفظ ")){
             String note="• "+s.substring(5).trim();
             String old=memory.getString("list","");
@@ -136,12 +191,18 @@ public final class DeviceActivity extends Activity {
         super.onActivityResult(req,code,data);
         byte[] bytes=pending;pending=null;
         if(code!=RESULT_OK||data==null||data.getData()==null)return;
-        try{
-            if(bytes==null)throw new IOException();
-            try(OutputStream stream=getContentResolver().openOutputStream(data.getData(),"wt")){
-                if(stream==null)throw new IOException();stream.write(bytes);
-            }
-            Toast.makeText(this,"تم الحفظ",Toast.LENGTH_LONG).show();
-        }catch(Exception e){Toast.makeText(this,"تعذر الحفظ، أعد المحاولة",Toast.LENGTH_LONG).show();}
+        android.net.Uri uri=data.getData();
+        if(bytes==null || !"content".equals(uri.getScheme())){
+            notifySave("أعد اختيار الملف للحفظ");return;
+        }
+        saves.execute(()->{
+            try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")){
+                if(stream==null)throw new IOException();
+                stream.write(bytes);
+            }catch(Exception e){notifySave("تعذر الحفظ، أعد المحاولة");return;}
+            try(InputStream stream=getContentResolver().openInputStream(uri)){
+                notifySave(Attachment.matches(stream,bytes)?"تم الحفظ والتحقق من الملف":"لم تتطابق النسخة المحفوظة، اختر وجهة أخرى");
+            }catch(Exception e){notifySave("اكتملت الكتابة وتعذرت إعادة القراءة للتحقق");}
+        });
     }
 }
