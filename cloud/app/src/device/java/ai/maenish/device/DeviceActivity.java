@@ -121,7 +121,7 @@ public final class DeviceActivity extends Activity {
         });
         button("مسح الملاحظات",()->new AlertDialog.Builder(this).setMessage("حذف الملاحظات المحفوظة على الجهاز؟")
             .setNegativeButton("إلغاء",null).setPositiveButton("حذف",(d,i)->{
-                memory.edit().remove("list").apply();output.setText("تم المسح");input.setText("");
+                memory.edit().remove("undoImport").remove("list").apply();output.setText("تم المسح");input.setText("");
             }).show());
     }
     static final String help="جرّب «ثلاث صور عن البحر» أو «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
@@ -357,6 +357,7 @@ public final class DeviceActivity extends Activity {
             return;
         }
         int scene=sceneIndex(s);if(scene>=0){images(scene);return;}
+        if(s.equals("تراجع عن الاستيراد")){undoImport();return;}
         if(handleSkill(s))return;
         if(s.matches("[اإ]نس[َ]? [آا]خر مشروع")){
             new AlertDialog.Builder(this).setMessage("مسح وصف المشروع فقط وإبقاء الملفات؟")
@@ -379,7 +380,7 @@ public final class DeviceActivity extends Activity {
             String note="• "+s.substring(5).trim();
             String old=memory.getString("list","");
             if(old.length()+note.length()+1>60000){output.setText("الملاحظات ممتلئة. احفظها في ملف قبل المسح.");return;}
-            memory.edit().putString("list",note+"\n"+old).apply();
+            memory.edit().remove("undoImport").putString("list",note+"\n"+old).apply();
             input.setText("");output.setText("حُفظت على الجهاز\n"+note);
         } else if(s.equals("ملاحظاتي"))output.setText(memory.getString("list","لا توجد ملاحظات"));
         else if(s.equals("تعديل الملاحظات"))editNotes();
@@ -506,8 +507,7 @@ public final class DeviceActivity extends Activity {
             char c=text.charAt(i);
             if(Character.isISOControl(c)&&c!='\t'&&c!='\n')throw new IOException();
         }
-        text=text.trim();
-        if(text.isEmpty()||text.length()>60000)throw new IOException();
+        if(text.trim().isEmpty()||text.length()>60000)throw new IOException();
         return text;
     }
     static String checkEdit(String original,String current,String draft){
@@ -533,11 +533,35 @@ public final class DeviceActivity extends Activity {
             String draft=editor.getText().toString();
             String error=checkEdit(original,memory.getString("list",""),draft);
             if(!error.isEmpty()){editor.setError(error);return;}
-            if(!draft.equals(original))memory.edit().putString("list",draft).apply();
+            if(!draft.equals(original))memory.edit().remove("undoImport").putString("list",draft).apply();
             output.setText(draft);
             dialog.dismiss();
         }));
         dialog.show();
+    }
+    static String mergeNotes(String incoming,String old){
+        if(old.isEmpty())return incoming;
+        return incoming+(incoming.endsWith("\n")?"":"\n")+old;
+    }
+    static String beforeImport(String current,int prefix){
+        return prefix<1||prefix>current.length()?null:current.substring(prefix);
+    }
+    void undoImport(){
+        String current=memory.getString("list","");
+        int prefix=memory.getInt("undoImport",-1);
+        String old=beforeImport(current,prefix);
+        if(old==null){output.setText("لا يوجد استيراد قابل للتراجع بعد آخر تعديل");return;}
+        new AlertDialog.Builder(this).setTitle("تراجع عن الاستيراد")
+            .setMessage("إزالة آخر نص مستورد فقط؟ سيبقى الملف الأصلي كما هو.")
+            .setNegativeButton("إلغاء",null).setPositiveButton("تراجع",(d,i)->{
+                if(!current.equals(memory.getString("list",""))||memory.getInt("undoImport",-1)!=prefix){
+                    output.setText("تغيّرت الملاحظات، أعد المحاولة");return;
+                }
+                SharedPreferences.Editor edit=memory.edit().remove("undoImport");
+                if(old.isEmpty())edit.remove("list");else edit.putString("list",old);
+                edit.apply();
+                output.setText(old.isEmpty()?"لا توجد ملاحظات":old);
+            }).show();
     }
     void previewNotes(String incoming){
         if(isFinishing()||isDestroyed())return;
@@ -545,14 +569,14 @@ public final class DeviceActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("معاينة ملف نصي").setMessage(incoming)
             .setNeutralButton("عرض فقط",(d,i)->output.setText(incoming))
             .setNegativeButton("إلغاء",null).setPositiveButton("إضافة إلى ملاحظاتي",(d,i)->{
-                if(old.trim().equals(incoming)||old.startsWith(incoming+"\n")){
+                if(old.equals(incoming)||old.startsWith(incoming.endsWith("\n")?incoming:incoming+"\n")){
                     notifySave("النص موجود بالفعل في بداية الملاحظات");return;
                 }
-                String combined=incoming+"\n"+old;
+                String combined=mergeNotes(incoming,old);
                 if(combined.length()>60000){notifySave("مساحة الملاحظات لا تكفي، لم يتغير المحتوى.");return;}
                 if(!old.equals(memory.getString("list",""))){notifySave("تغيّرت الملاحظات، أعد المعاينة.");return;}
-                memory.edit().putString("list",combined).apply();
-                output.setText(combined);
+                memory.edit().putInt("undoImport",combined.length()-old.length()).putString("list",combined).apply();
+                output.setText("تمت الإضافة. للتراجع قبل أي تعديل اكتب «تراجع عن الاستيراد».\n"+combined);
             }).show();
     }
     @Override protected void onActivityResult(int req,int code,Intent data){

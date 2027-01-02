@@ -70,7 +70,7 @@ partial class Device : Form {
         AddPair(grid,5,ActionButton("تصميم إعلان PNG",delegate{Poster(prompt.Text.Trim());}),ActionButton("مشروع فواتير ZIP",delegate{Invoice(prompt.Text.Trim());}));
         AddPair(grid,6,ActionButton("فتح ملف TXT",ImportNotes),ActionButton("مسح الملاحظات",delegate{
             if(MessageBox.Show("حذف الملاحظات المحفوظة على الجهاز؟",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
-                File.Delete(notes);output.Text="تم المسح";prompt.Clear();
+                File.Delete(notes);File.Delete(notes+".undo");output.Text="تم المسح";prompt.Clear();
             }
         }));
     }
@@ -84,7 +84,31 @@ partial class Device : Form {
         return File.Exists(notes)?Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(notes),null,DataProtectionScope.CurrentUser)):"";
     }
     void ShowNotes(){string s=ReadNotes();output.Text=s==""?"لا توجد ملاحظات":s;}
-    void WriteNotes(string all){WritePrivate(notes,all);}
+    void WriteNotes(string all){
+        if(File.Exists(notes+".undo"))File.Delete(notes+".undo");
+        WritePrivate(notes,all);
+    }
+    static string ImportMarker(string combined,int prefix){
+        using(var hash=SHA256.Create())
+            return prefix.ToString(CultureInfo.InvariantCulture)+":"+Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(combined)));
+    }
+    static string BeforeImport(string current,string marker){
+        int prefix;
+        if(!Int32.TryParse(marker.Split(':')[0],NumberStyles.None,CultureInfo.InvariantCulture,out prefix)||
+           prefix<1||prefix>current.Length||marker!=ImportMarker(current,prefix))return null;
+        return current.Substring(prefix);
+    }
+    void UndoImport(){
+        string current=ReadNotes(),marker=ReadPrivate(notes+".undo");
+        string original=BeforeImport(current,marker);
+        if(original==null){output.Text="لا يوجد استيراد قابل للتراجع بعد آخر تعديل";return;}
+        if(MessageBox.Show(this,"إزالة آخر نص مستورد فقط؟ سيبقى الملف الأصلي كما هو.",
+            "تراجع عن الاستيراد",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+        if(ReadNotes()!=current||ReadPrivate(notes+".undo")!=marker){output.Text="تغيّرت الملاحظات، أعد المحاولة";return;}
+        if(original=="")File.Delete(notes);else WritePrivate(notes,original);
+        File.Delete(notes+".undo");
+        ShowNotes();
+    }
     static void WritePrivate(string notes,string all){
             Directory.CreateDirectory(Path.GetDirectoryName(notes));
             string temp=notes+Guid.NewGuid().ToString("N");
@@ -106,8 +130,7 @@ partial class Device : Form {
         if(text.StartsWith("\uFEFF",StringComparison.Ordinal))text=text.Substring(1);
         text=text.Replace("\r\n","\n").Replace('\r','\n');
         if(text.Any(c=>Char.IsControl(c)&&c!='\t'&&c!='\n'))throw new InvalidDataException();
-        text=text.Trim();
-        if(text.Length==0||text.Length>60000)throw new InvalidDataException();
+        if(String.IsNullOrWhiteSpace(text)||text.Length>60000)throw new InvalidDataException();
         return text.Replace("\n",Environment.NewLine);
     }
     static string CheckEdit(string original,string current,string draft){
@@ -137,13 +160,17 @@ partial class Device : Form {
             if(dialog.ShowDialog(this)==DialogResult.OK)ShowNotes();
         }
     }
+    static string MergeNotes(string incoming,string old){
+        if(old=="")return incoming;
+        return incoming+(incoming.EndsWith("\n",StringComparison.Ordinal)?"":Environment.NewLine)+old;
+    }
     void ImportNotes(){
         using(var picker=new OpenFileDialog {Filter="Text (*.txt)|*.txt",CheckFileExists=true}){
             if(picker.ShowDialog(this)!=DialogResult.OK)return;
             string incoming;
             try{using(var input=picker.OpenFile())incoming=DecodeNotes(input);}
             catch(Exception){output.Text="اختر ملف TXT بترميز UTF-8 حتى ٢٤٠ كيلوبايت.";return;}
-            string old=ReadNotes(),combined=incoming+Environment.NewLine+old;
+            string old=ReadNotes(),combined=MergeNotes(incoming,old);
             using(var preview=new Form {Text="معاينة ملف نصي",RightToLeft=RightToLeft.Yes,Size=new Size(490,420),StartPosition=FormStartPosition.CenterParent}){
                 var add=new Button {Text="إضافة إلى ملاحظاتي",DialogResult=DialogResult.OK,Dock=DockStyle.Bottom,Height=44};
                 var cancel=new Button {Text="إلغاء",DialogResult=DialogResult.Cancel,Dock=DockStyle.Bottom,Height=44};
@@ -154,13 +181,14 @@ partial class Device : Form {
                 if(choice==DialogResult.Ignore){output.Text=incoming;return;}
                 if(choice!=DialogResult.OK)return;
             }
-            if(old.Trim()==incoming||old.StartsWith(incoming+Environment.NewLine,StringComparison.Ordinal)){
+            if(old==incoming||old.StartsWith(incoming.EndsWith("\n",StringComparison.Ordinal)?incoming:incoming+Environment.NewLine,StringComparison.Ordinal)){
                 output.Text="النص موجود بالفعل في بداية الملاحظات";return;
             }
             if(combined.Length>60000){output.Text="مساحة الملاحظات لا تكفي، لم يتغير المحتوى.";return;}
             if(ReadNotes()!=old){output.Text="تغيّرت الملاحظات، أعد المعاينة.";return;}
-            WriteNotes(combined);
-            ShowNotes();
+            WritePrivate(notes+".undo",ImportMarker(combined,combined.Length-old.Length));
+            WritePrivate(notes,combined);
+            output.Text="تمت الإضافة. للتراجع قبل أي تعديل اكتب «تراجع عن الاستيراد»."+Environment.NewLine+combined;
         }
     }
     static string Fold(string s){
@@ -325,6 +353,7 @@ partial class Device : Form {
             return;
         }
         int scene=SceneIndex(s);if(scene>=0){Images(scene);return;}
+        if(s=="تراجع عن الاستيراد"){UndoImport();return;}
         if(handleSkill(s))return;
         string project=Path.Combine(Path.GetDirectoryName(notes),"last-project.dat");
         if(Regex.IsMatch(s,@"^[اإ]نس[َ]? [آا]خر مشروع$")){
@@ -533,6 +562,12 @@ partial class Device : Form {
         Application.EnableVisualStyles();
         if(args.Contains("--smoke")){
             using(var app=new Device()){
+                foreach(string old in new[]{"","ملاحظاتي السابقة","  سطر\r\nثانٍ  "}){
+                    string merged=MergeNotes("  تجربة نقل الملاحظات\nسطر ثانٍ 📘  ",old);
+                    string marker=ImportMarker(merged,merged.Length-old.Length);
+                    if(BeforeImport(merged,marker)!=old||BeforeImport(merged+"!",marker)!=null||
+                        BeforeImport(merged,"bad")!=null)return 19;
+                }
                 using(var memo=new MemoryStream(Encoding.UTF8.GetBytes("\uFEFFملاحظة\r\nثانية")))
                     if(DecodeNotes(memo)!="ملاحظة"+Environment.NewLine+"ثانية")return 6;
                 foreach(var bad in new[]{new byte[240001],new byte[0],new byte[]{65,0,66},new byte[]{195,40}}){

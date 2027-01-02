@@ -17,6 +17,14 @@ public class DeviceTest {
         assertFalse(DeviceActivity.checkEdit("أ","ب","ج").isEmpty());
         assertFalse(DeviceActivity.checkEdit("أ","أ"," ").isEmpty());
         assertFalse(DeviceActivity.checkEdit("","",new String(new char[60001]).replace((char)0,'x')).isEmpty());
+        for(String old:new String[]{"","ملاحظاتي السابقة","  سطر\nثانٍ  "}){
+            String incoming="  تجربة نقل الملاحظات\nسطر ثانٍ 📘  ";
+            String decoded=DeviceActivity.decodeNotes(new java.io.ByteArrayInputStream(incoming.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            assertEquals(incoming,decoded);
+            String merged=DeviceActivity.mergeNotes(decoded,old);
+            assertEquals(old,DeviceActivity.beforeImport(merged,merged.length()-old.length()));
+            assertNull(DeviceActivity.beforeImport(merged,merged.length()+1));
+        }
         assertEquals("ملاحظة\nثانية",DeviceActivity.decodeNotes(new java.io.ByteArrayInputStream(
             "\uFEFFملاحظة\r\nثانية".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
         for(byte[] bad:new byte[][]{new byte[240001],{}, {65,0,66},{(byte)0xc3,40}}){
