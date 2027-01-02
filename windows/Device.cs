@@ -12,7 +12,7 @@ using System.Linq;
 
 [assembly:System.Reflection.AssemblyVersion("0.3.0.1")]
 partial class Device : Form {
-    const string Help="اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    const string Help="جرّب «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». للإعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     readonly TextBox prompt=new TextBox {Multiline=true,MaxLength=4000,ScrollBars=ScrollBars.Vertical};
     readonly TextBox output=new TextBox {Multiline=true,ReadOnly=true,Text=Help,BackColor=Color.White,ScrollBars=ScrollBars.Vertical};
     readonly string notes=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MaenishDevice","notes.dat");
@@ -202,7 +202,7 @@ partial class Device : Form {
     static string toolReport(string topic,string table){
         string local;
         if(topic=="text-to-image")local="قالب إعلان PNG. جرّب «إعلان متجر النور | خصم اليوم | اتصل الآن». توليد مشهد جديد غير متاح محلياً.";
-        else if(topic=="video-editing")local="يمكن إعداد ملصق ثابت. تصدير MP4 غير متاح في هذه النسخة المحلية.";
+        else if(topic=="video-editing")local="قالب محلي من ثلاث صور. اكتب «فيديو متجر النور | خصم اليوم | اتصل الآن» ثم افتح ملف HTML في متصفح حديث لإنشاء MP4.";
         else if(topic=="code-generation")local="جرّب «برنامج محل هواتف باسم النور» لإنشاء قالب ZIP محلي دون إرسال بيانات.";
         else return "جرّب «أدوات الصور» أو «أدوات الفيديو» أو «أدوات البرمجة».";
         string report="على الجهاز\n"+local;
@@ -333,6 +333,7 @@ partial class Device : Form {
             prompt.Clear();output.Text="حُفظت على الجهاز\r\n"+note;
         }else if(s=="ملاحظاتي")ShowNotes();
         else if(s=="تعديل الملاحظات")EditNotes();
+        else if(s.StartsWith("فيديو "))Video(s.Substring(6));
         else if(s.StartsWith("إعلان "))Poster(s.Substring(6).Trim());
         else if(s.StartsWith("فواتير "))Invoice(s.Substring(7).Trim());
         else if(s.StartsWith("ابحث في ملاحظاتي "))output.Text=FindNotes(ReadNotes(),s.Substring("ابحث في ملاحظاتي ".Length).Trim());
@@ -458,6 +459,29 @@ partial class Device : Form {
             return output.ToArray();
         }
     }
+    static byte[] AdPart(string name){
+        using(var input=typeof(Device).Assembly.GetManifestResourceStream("ad."+name))
+        using(var data=new MemoryStream()){
+            input.CopyTo(data);
+            return data.ToArray();
+        }
+    }
+    static byte[] AdEditor(string request){
+        var lines=request.Split('|').Select(x=>x.Trim()).ToArray();
+        if(lines.Length!=3||lines.Any(x=>x.Length<1||x.Length>32||x.Any(Char.IsControl)))throw new ArgumentException();
+        return Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(AdPart("editor.html"))
+            .Replace("/*LICENSE*/","/*"+Encoding.UTF8.GetString(AdPart("LICENSE.txt"))+"*/")
+            .Replace("/*MUX*/",Encoding.UTF8.GetString(AdPart("mux.js")))
+            .Replace("WIND64",Convert.ToBase64String(AdPart("wind.aac")))
+            .Replace("LINES64",Convert.ToBase64String(Encoding.UTF8.GetBytes(String.Join("\n",lines)))));
+    }
+    void Video(string request){
+        byte[] editor;
+        try{editor=AdEditor(request);}
+        catch(ArgumentException){output.Text="فيديو متجر النور | خصم اليوم | اتصل الآن • حتى ٣٢ حرفاً للعبارة";return;}
+        if(Save("advert.html",editor,true))
+            output.Text="افتح القالب المحفوظ في Chrome أو Edge واختر ثلاث صور ثم أنشئ واحفظ MP4. المدة ٣٠ ثانية مع صوت هواء.";
+    }
     void Poster(string s){
         string[] lines=s.Split('|').Select(line=>line.Trim()).ToArray();
         if(lines.Length!=3||lines.Any(line=>line.Length==0||line.Length>32||line.Contains("\n"))){
@@ -505,6 +529,10 @@ partial class Device : Form {
                     if(topicUrl(toolTopic("افتح أدوات الصور طلب خاص"))!="https://github.com/topics/text-to-image"||
                         topicUrl("../")!=""||toolTopic("تذكر أدوات الفيديو")!="")return 15;
                 }
+                string html=Encoding.UTF8.GetString(AdEditor("عنوان|عرض|</script><script>bad()"));
+                if(html.Contains("bad()")||html.Contains("LINES64")||html.Contains("WIND64")||
+                    !html.Contains("Mp4Muxer")||html.Length<300000)return 16;
+                try{AdEditor("أ||ج");return 17;}catch(ArgumentException){}
                 const string plan="احسب ٣٠٠ - ٥٠؛ احسب الناتج × ٢؛ قائمة توفير الناتج، مراجعة";
                 if(!skillResult(plan,1).EndsWith("250")||!skillResult(plan,2).EndsWith("500")||
                    !skillResult(plan,3).Contains("توفير 500")||skillResult(plan,4)!="")return 12;

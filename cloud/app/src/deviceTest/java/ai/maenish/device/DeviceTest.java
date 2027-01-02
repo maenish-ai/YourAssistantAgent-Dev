@@ -39,6 +39,11 @@ public class DeviceTest {
             assertEquals("",DeviceActivity.topicUrl("../"));
             assertEquals("",DeviceActivity.toolTopic("تذكر أدوات الفيديو"));
         }
+        String html=new String(DeviceActivity.adEditor(assets,"عنوان|عرض|</script><script>bad()"),java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(html.contains("Mp4Muxer")&&html.length()>300000);
+        assertFalse(html.contains("bad()")||html.contains("LINES64")||html.contains("WIND64"));
+        try{DeviceActivity.adEditor(assets,"أ||ج");fail("Blank caption");}
+        catch(IllegalArgumentException expected){}
         for(boolean payments:new boolean[]{false,true}){
             byte[] bytes=DeviceActivity.projectZip(assets,"متجر النور",true,payments);
             try(java.util.zip.ZipInputStream archive=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes))){

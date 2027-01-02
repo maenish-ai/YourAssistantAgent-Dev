@@ -1,0 +1,107 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; img-src blob:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>إعلان محلي • مساعدي</title>
+<style>
+*{box-sizing:border-box}body{background:#0b2229;color:#f4f6ee;font:17px/1.65 system-ui;margin:0 auto;padding:24px;max-width:740px}
+h1{font-size:30px;margin:0}small{letter-spacing:1px;color:#ffc98a}p{color:#c0d9d8}input,button,a{font:inherit;border:0;border-radius:10px;padding:9px 15px}
+input{display:block;width:100%;background:#193941;color:white;margin:6px 0 14px;border:1px solid #46737a}
+button,a{background:#ffc98a;color:#122d34;font-weight:bold;cursor:pointer;text-decoration:none}button:disabled{opacity:.4}
+canvas,video{width:100%;border-radius:14px;margin:14px 0;background:#14343c}#stop{background:#daecee}
+output{display:block;margin:14px 0;color:#ffdbad}progress{width:100%;accent-color:#ffc98a}
+</style>
+<small>مساعدي المحلي　 /　 ٣٠ ثانية</small><h1>إعلان من ثلاث صور</h1>
+<p>اختر ثلاث صور PNG أو JPEG بالترتيب. لكل مشهد عشر ثوانٍ مع صوت هواء خفيف. تبقى الصور على جهازك. افتح الملف في متصفح حديث يدعم WebCodecs.</p>
+<label>الصور<input type=file accept="image/png,image/jpeg" multiple id=photos></label>
+<label>العنوان<input id=a maxlength=32></label><label>العرض<input id=b maxlength=32></label><label>الدعوة<input id=c maxlength=32></label>
+<button id=run>إنشاء الفيديو</button> <button id=stop disabled>إلغاء</button>
+<output id=status role=status></output><progress value=0 max=720></progress>
+<canvas width=960 height=540 hidden></canvas><video controls playsinline hidden></video>
+<a id=save download="advert.mp4" hidden>حفظ MP4</a>
+<script>
+/*LICENSE*/
+/*MUX*/
+</script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), fields=['#a','#b','#c'].map($);
+const canvas=$('canvas'),g=canvas.getContext('2d',{alpha:false}),video=$('video'),save=$('#save');
+const initial=new TextDecoder().decode(Uint8Array.from(atob('LINES64'),c=>c.charCodeAt(0))).split('\n');
+fields.forEach((f,i)=>f.value=initial[i]);
+let stopped=false, url='';
+$('#stop').onclick=()=>{stopped=true};
+function sound(mux){
+ const bytes=Uint8Array.from(atob('WIND64'),c=>c.charCodeAt(0));
+ let offset=0,samples=0;
+ while(samples<1440000){
+  const size=((bytes[offset+3]&3)<<11)+(bytes[offset+4]<<3)+(bytes[offset+5]>>5);
+  if(bytes[offset]!==255||size<8||offset+size>bytes.length)throw Error();
+  const start=Math.round(samples*1e6/48000);
+  samples=Math.min(samples+1024,1440000);
+  mux.addAudioChunkRaw(bytes.subarray(offset+7,offset+size),'key',start,Math.round(samples*1e6/48000)-start);
+  offset+=size;
+ }
+}
+function scene(img,i,frame,lines){
+ const t=frame/240, scale=Math.max(960/img.width,540/img.height)*(1.04+.09*t);
+ const w=img.width*scale,h=img.height*scale;
+ g.drawImage(img,(960-w)/2,(540-h)/2,w,h);
+ const shade=g.createLinearGradient(0,90,0,540);
+ shade.addColorStop(0,'#061b2200');shade.addColorStop(1,'#061b22f5');
+ g.fillStyle=shade;g.fillRect(0,0,960,540);
+ g.direction='rtl';g.textAlign='right';
+ const reveal=Math.min(1,frame/16);
+ g.globalAlpha=reveal;g.fillStyle='#ffd293';g.fillRect(837,344,63,6);
+ g.font='bold 58px sans-serif';g.fillStyle='white';
+ g.fillText(lines[i],900,434+22*(1-reveal),840);
+ g.globalAlpha=1;
+ for(let j=0;j<3;j++){
+  g.fillStyle='#ffffff55';g.fillRect(640-282*j,488,260,4);
+  g.fillStyle='#ffd293';const width=260*(j<i?1:j===i?t:0);g.fillRect(900-282*j-width,488,width,4);
+ }
+ g.fillStyle='rgba(6,27,34,'+Math.max(0,1-Math.min(frame,239-frame)/10)+')';g.fillRect(0,0,960,540);
+}
+$('#run').onclick=async()=>{
+ const files=Array.from($('#photos').files),lines=fields.map(x=>x.value.trim());
+ const msg=$('#status'),progress=$('progress');
+ if(files.length!==3||files.some(f=>!['image/png','image/jpeg'].includes(f.type)||f.size>8388608)||lines.some(x=>!x||x.length>32)){
+  msg.textContent='اختر ثلاث صور حتى ٨ ميغابايت لكل صورة واكتب العبارات الثلاث.';return;
+ }
+ const cfg={codec:'avc1.42001f',width:960,height:540,bitrate:1050000,framerate:24,latencyMode:'realtime',avc:{format:'avc'}};
+ if(!window.VideoEncoder){msg.textContent='ترميز الفيديو غير متاح. افتح الملف في إصدار حديث من Chrome أو Edge.';return}
+ stopped=false;$('#run').disabled=true;$('#stop').disabled=false;save.hidden=video.hidden=true;
+ if(url){URL.revokeObjectURL(url);url=''}
+ progress.value=0;canvas.hidden=false;
+ let encoder,failed=false,img;
+ try{
+  if(!(await VideoEncoder.isConfigSupported(cfg)).supported)throw Error();
+  const target=new Mp4Muxer.ArrayBufferTarget();
+  const mux=new Mp4Muxer.Muxer({target,video:{codec:'avc',width:960,height:540,frameRate:24},audio:{codec:'aac',numberOfChannels:1,sampleRate:48000},fastStart:'in-memory'});
+  encoder=new VideoEncoder({output:(chunk,meta)=>{try{mux.addVideoChunk(chunk,meta)}catch{failed=true}},error:()=>failed=true});
+  encoder.configure(cfg);
+  for(let n=0;n<720;n++){
+   if(stopped||failed)throw Error();
+   const i=Math.floor(n/240);
+   if(n%240===0){
+    if(img)img.close();
+    msg.textContent='تجهيز المشهد '+(i+1)+' من ٣';
+    img=await createImageBitmap(files[i],{resizeWidth:1080,resizeQuality:'high'});
+    if(img.height>4096)throw Error();
+   }
+   scene(img,i,n%240,lines);
+   const timestamp=Math.round(n*1e6/24);
+   const f=new VideoFrame(canvas,{timestamp,duration:Math.round((n+1)*1e6/24)-timestamp});
+   try{encoder.encode(f,{keyFrame:n%48===0})}finally{f.close()}
+   progress.value=n+1;
+   if(n%6===5)await new Promise(r=>setTimeout(r,0));
+   while(encoder.encodeQueueSize>6&&!failed&&!stopped)await new Promise(r=>setTimeout(r,8));
+  }
+  await encoder.flush();if(stopped||failed)throw Error();
+  sound(mux);mux.finalize();
+  url=URL.createObjectURL(new Blob([target.buffer],{type:'video/mp4'}));
+  video.src=save.href=url;video.hidden=save.hidden=false;
+  msg.textContent='تم تجهيز الفيديو. عاينه ثم اختر حفظ MP4.';
+ }catch{msg.textContent=stopped?'أُلغي التصدير':'تعذّر التصدير. تحقق من الصور ودعم ترميز H.264.'}
+ finally{if(img)img.close();if(encoder&&encoder.state!=='closed')encoder.close();canvas.hidden=true;$('#stop').disabled=true;$('#run').disabled=false}
+};
+</script></html>

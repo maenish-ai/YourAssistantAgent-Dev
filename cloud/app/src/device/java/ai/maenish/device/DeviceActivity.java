@@ -124,7 +124,7 @@ public final class DeviceActivity extends Activity {
                 memory.edit().remove("list").apply();output.setText("تم المسح");input.setText("");
             }).show());
     }
-    static final String help="اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
+    static final String help="جرّب «فيديو متجر النور | خصم اليوم | اتصل الآن». اكتب «أدوات الصور» للمقارنة أو «مهاراتي» لتخطيط خطوات متتابعة. جرّب «قائمة خبز، تفاح» أو «احسب 120 - 35» أو «تذكر شراء القهوة». لإنشاء إعلان اكتب العنوان | العرض | الدعوة. جرّب «برنامج محل هواتف باسم النور» ثم «أضف أقساط لآخر مشروع» أو «كرر آخر مشروع» أو «انس آخر مشروع».";
     // Local grammar based on d6dbf38, agent/calculator.py. Never evaluate input as code.
     static String toolTopic(String request){
         String q=fold(request);
@@ -152,7 +152,7 @@ public final class DeviceActivity extends Activity {
     static String toolReport(String topic,String table){
         String local;
         if(topic.equals("text-to-image"))local="قالب إعلان PNG. جرّب «إعلان متجر النور | خصم اليوم | اتصل الآن». توليد مشهد جديد غير متاح محلياً.";
-        else if(topic.equals("video-editing"))local="يمكن إعداد ملصق ثابت. تصدير MP4 غير متاح في هذه النسخة المحلية.";
+        else if(topic.equals("video-editing"))local="قالب محلي من ثلاث صور. اكتب «فيديو متجر النور | خصم اليوم | اتصل الآن» ثم افتح ملف HTML في متصفح حديث لإنشاء MP4.";
         else if(topic.equals("code-generation"))local="جرّب «برنامج محل هواتف باسم النور» لإنشاء قالب ZIP محلي دون إرسال بيانات.";
         else return "جرّب «أدوات الصور» أو «أدوات الفيديو» أو «أدوات البرمجة».";
         String report="على الجهاز\n"+local;
@@ -369,6 +369,7 @@ public final class DeviceActivity extends Activity {
             for(String item:s.substring(6).split("[،,;؛\\n]"))if(!item.trim().isEmpty())b.append("☐ ").append(item.trim()).append("\n");
             output.setText(b.toString());
         } else if(s.startsWith("فواتير ")) invoice(s.substring(7).trim());
+        else if(s.startsWith("فيديو "))video(s.substring(6));
         else if(s.startsWith("إعلان "))poster(s.substring(6).trim());
         else if(s.startsWith("ابحث في ملاحظاتي "))output.setText(findNotes(memory.getString("list",""),s.substring("ابحث في ملاحظاتي ".length()).trim()));
         else if(s.matches(".*(?:محل|متجر) (?:ال)?(?:هواتف|تليفونات|جوالات|موبايلات).*")){
@@ -411,6 +412,33 @@ public final class DeviceActivity extends Activity {
             }
         }
         return bytes.toByteArray();
+    }
+    static byte[] adPart(android.content.res.AssetManager assets,String name)throws IOException{
+        try(InputStream in=assets.open("ad/"+name)){
+            return LocalTransfer.readLocal(in);
+        }
+    }
+    static byte[] adEditor(android.content.res.AssetManager assets,String request)throws IOException{
+        String[] lines=request.split("[|]",-1);
+        if(lines.length!=3)throw new IllegalArgumentException();
+        for(int i=0;i<3;i++){
+            lines[i]=lines[i].trim();
+            if(lines[i].isEmpty()||lines[i].length()>32||Pattern.compile("\\p{Cc}").matcher(lines[i]).find())throw new IllegalArgumentException();
+        }
+        java.util.Base64.Encoder encoder=java.util.Base64.getEncoder();
+        return new String(adPart(assets,"editor.html"),UTF_8)
+            .replace("/*LICENSE*/","/*"+new String(adPart(assets,"LICENSE.txt"),UTF_8)+"*/")
+            .replace("/*MUX*/",new String(adPart(assets,"mux.js"),UTF_8))
+            .replace("WIND64",encoder.encodeToString(adPart(assets,"wind.aac")))
+            .replace("LINES64",encoder.encodeToString(String.join("\n",lines).getBytes(UTF_8))).getBytes(UTF_8);
+    }
+    void video(String request){
+        try{
+            byte[] editor=adEditor(getAssets(),request);
+            output.setText("افتح القالب المحفوظ بمتصفح يدعم WebCodecs واختر ثلاث صور ثم أنشئ واحفظ MP4. المدة ٣٠ ثانية مع صوت هواء.");
+            save("advert.html","text/html",editor);
+        }catch(IllegalArgumentException e){output.setText("فيديو متجر النور | خصم اليوم | اتصل الآن • حتى ٣٢ حرفاً للعبارة");}
+        catch(IOException e){output.setText("تعذّر تجهيز قالب الفيديو");}
     }
     void poster(String text){
         String[] lines=text.split("[|]",-1);
