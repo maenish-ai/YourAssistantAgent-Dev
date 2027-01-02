@@ -18,6 +18,46 @@ public final class DeviceActivity extends Activity {
     EditText input;
     TextView output;
     SharedPreferences memory;
+    private android.speech.tts.TextToSpeech reader;
+    private int speechSession;
+
+    private void stopReading() {
+        speechSession++;
+        if(reader!=null) {
+            try{reader.stop();}catch(RuntimeException ignored){}
+            try{reader.shutdown();}catch(RuntimeException ignored){}
+            reader=null;
+        }
+    }
+
+    private void readSelection() {
+        String text=output.getText().toString();
+        int a=output.getSelectionStart(), b=output.getSelectionEnd();
+        if(a>=0 && b>=0 && a!=b) text=text.substring(Math.min(a,b),Math.max(a,b));
+        if(text.trim().isEmpty()) { notifySave("لا يوجد نص للقراءة"); return; }
+        stopReading();
+        final String message=text.substring(0,Math.min(text.length(),3500));
+        int session=speechSession;
+        try{reader=new android.speech.tts.TextToSpeech(this,code->output.post(()->{
+            if(session!=speechSession || reader==null) return;
+            try{
+                java.util.Set<android.speech.tts.Voice> voices=code==android.speech.tts.TextToSpeech.SUCCESS ? reader.getVoices() : null;
+                if(voices!=null) for(android.speech.tts.Voice voice:voices) {
+                    if(!"ar".equals(voice.getLocale().getLanguage()) || voice.isNetworkConnectionRequired()
+                        || voice.getFeatures().contains(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                    if(reader.setVoice(voice)==android.speech.tts.TextToSpeech.SUCCESS &&
+                        reader.speak(message,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"reply")==android.speech.tts.TextToSpeech.SUCCESS) return;
+                }
+            }catch(RuntimeException unavailable){}
+            stopReading();
+            notifySave("ثبّت صوتاً عربياً على الجهاز للقراءة دون إنترنت");
+        }));}catch(RuntimeException unavailable){stopReading();notifySave("تعذرت قراءة النص");}
+    }
+
+    @Override protected void onStop() {
+        stopReading();
+        super.onStop();
+    }
     byte[] pending;
     String pendingRecipe;
     static final java.util.concurrent.atomic.AtomicLong generation=new java.util.concurrent.atomic.AtomicLong();
@@ -60,6 +100,8 @@ public final class DeviceActivity extends Activity {
         button("نفّذ على الجهاز",this::execute);
         output=add(new TextView(this),help,17,Color.WHITE);
         output.setTextIsSelectable(true);output.setId(102);output.setFreezesText(true);
+        button("قراءة النتيجة أو التحديد",this::readSelection);
+        button("إيقاف الصوت",this::stopReading);
         button("ملاحظاتي",()->output.setText(memory.getString("list","لا توجد ملاحظات")));
         button("حفظ النتيجة TXT",()->save("assistant.txt","text/plain",output.getText().toString().getBytes(UTF_8)));
         button("تصميم إعلان PNG من النص",()->poster(text()));

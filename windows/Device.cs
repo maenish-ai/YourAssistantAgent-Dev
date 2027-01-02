@@ -23,17 +23,49 @@ class Device : Form {
         b.Click+=delegate {try{action();} catch(Exception){MessageBox.Show("تعذرت العملية. تحقق من الملف والمساحة المتاحة.");}};
         return b;
     }
+    dynamic speaker;
+    void StopReading() {
+        if(speaker==null) return;
+        try { speaker.Speak("",3); }
+        catch(Exception) {}
+        finally { speaker=null; }
+    }
+    void ReadReply() {
+        try {
+            StopReading();
+            string words=String.IsNullOrWhiteSpace(output.SelectedText)?output.Text:output.SelectedText;
+            if(String.IsNullOrWhiteSpace(words)) return;
+            speaker=Activator.CreateInstance(Type.GetTypeFromProgID("SAPI.SpVoice",true));
+            dynamic voices=speaker.GetVoices();
+            for(int i=0;i<voices.Count;i++) {
+                dynamic voice=voices.Item(i);
+                int language;
+                string locale=voice.GetAttribute("Language");
+                if(Int32.TryParse(locale.Split(';')[0],System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture,out language) && (language & 1023)==1) {
+                    speaker.Voice=voice;
+                    speaker.Speak(words.Substring(0,Math.Min(words.Length,3500)),19); // asynchronous, purge, plain text
+                    return;
+                }
+            }
+            StopReading();
+            MessageBox.Show(this,"ثبّت صوتاً عربياً في ويندوز");
+        } catch(Exception) { StopReading(); MessageBox.Show(this,"تعذّرت القراءة بصوت النظام"); }
+    }
+
     Device(){
         Text="مساعدي المحلي  •  0.3.0-local.1";Font=new Font("Segoe UI",12);
         RightToLeft=RightToLeft.Yes;BackColor=Color.FromArgb(237,245,243);ForeColor=Color.FromArgb(21,60,66);
         StartPosition=FormStartPosition.CenterScreen;MinimumSize=new Size(530,580);ClientSize=new Size(650,630);
-        var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=7,Padding=new Padding(18)};
+        var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Padding=new Padding(18)};
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));Controls.Add(grid);
-        foreach(int height in new[]{54,85,52,0,56,56,56})
+        foreach(int height in new[]{54,85,52,0,56,56,56,48})
             grid.RowStyles.Add(height==0?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.Absolute,height));
         grid.Controls.Add(new Label {Text="مساعدي المحلي   •   على هذا الجهاز فقط",Dock=DockStyle.Fill,Font=new Font("Segoe UI",16,FontStyle.Bold)},0,0);
         prompt.Dock=output.Dock=DockStyle.Fill;
         grid.Controls.Add(prompt,0,1);grid.Controls.Add(ActionButton("نفّذ على الجهاز",Execute),0,2);grid.Controls.Add(output,0,3);
+        FormClosing+=delegate{StopReading();};
+        AddPair(grid,7,ActionButton("قراءة النتيجة أو التحديد",ReadReply),ActionButton("إيقاف الصوت",StopReading));
         AddPair(grid,4,ActionButton("ملاحظاتي",ShowNotes),ActionButton("حفظ النتيجة TXT",delegate{Save("assistant.txt",Encoding.UTF8.GetBytes(output.Text));}));
         AddPair(grid,5,ActionButton("تصميم إعلان PNG",delegate{Poster(prompt.Text.Trim());}),ActionButton("مشروع فواتير ZIP",delegate{Invoice(prompt.Text.Trim());}));
         AddPair(grid,6,ActionButton("استيراد ملاحظات TXT",ImportNotes),ActionButton("مسح الملاحظات",delegate{
